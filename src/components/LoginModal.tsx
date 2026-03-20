@@ -1,22 +1,26 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
+import { useRouter } from 'next/navigation'
+import { supabase } from '@/lib/supabase'
 
 type Props = {
   onClose: () => void
 }
 
 export default function LoginModal({ onClose }: Props) {
-  const overlayRef = useRef<HTMLDivElement>(null)
+  const overlayRef   = useRef<HTMLDivElement>(null)
   const firstInputRef = useRef<HTMLInputElement>(null)
+  const router       = useRouter()
 
-  // Focus al abrir
-  useEffect(() => {
-    firstInputRef.current?.focus()
-  }, [])
+  const [email,    setEmail]    = useState('')
+  const [password, setPassword] = useState('')
+  const [error,    setError]    = useState<string | null>(null)
+  const [loading,  setLoading]  = useState(false)
 
-  // Cerrar con Escape
+  useEffect(() => { firstInputRef.current?.focus() }, [])
+
   useEffect(() => {
     function handleKey(e: KeyboardEvent) {
       if (e.key === 'Escape') onClose()
@@ -25,7 +29,6 @@ export default function LoginModal({ onClose }: Props) {
     return () => document.removeEventListener('keydown', handleKey)
   }, [onClose])
 
-  // Bloquear scroll del body
   useEffect(() => {
     document.body.style.overflow = 'hidden'
     return () => { document.body.style.overflow = '' }
@@ -33,6 +36,33 @@ export default function LoginModal({ onClose }: Props) {
 
   function handleOverlayClick(e: React.MouseEvent<HTMLDivElement>) {
     if (e.target === overlayRef.current) onClose()
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    setError(null)
+
+    if (!email.trim() || !password.trim()) {
+      setError('Completa email y contraseña.')
+      return
+    }
+
+    setLoading(true)
+
+    const { error: authError } = await supabase.auth.signInWithPassword({
+      email:    email.trim(),
+      password: password.trim(),
+    })
+
+    setLoading(false)
+
+    if (authError) {
+      setError('Credenciales incorrectas. Verifica e intenta nuevamente.')
+      return
+    }
+
+    onClose()
+    router.push('/dashboard')
   }
 
   return (
@@ -85,10 +115,8 @@ export default function LoginModal({ onClose }: Props) {
         </div>
 
         {/* Formulario */}
-        <form
-          onSubmit={(e) => e.preventDefault()}
-          className="grid gap-4"
-        >
+        <form onSubmit={handleSubmit} noValidate className="grid gap-4">
+
           <label className="grid gap-1.5">
             <span className="text-xs font-medium text-slate-400">Email</span>
             <input
@@ -96,6 +124,8 @@ export default function LoginModal({ onClose }: Props) {
               type="email"
               placeholder="tu@email.com"
               autoComplete="email"
+              value={email}
+              onChange={e => { setEmail(e.target.value); setError(null) }}
               className="w-full rounded-lg bg-white/[0.04] border border-white/[0.08]
                          px-4 py-2.5 text-sm text-white placeholder:text-slate-600
                          outline-none focus:border-slate-500 focus:bg-white/[0.06]
@@ -109,6 +139,8 @@ export default function LoginModal({ onClose }: Props) {
               type="password"
               placeholder="••••••••"
               autoComplete="current-password"
+              value={password}
+              onChange={e => { setPassword(e.target.value); setError(null) }}
               className="w-full rounded-lg bg-white/[0.04] border border-white/[0.08]
                          px-4 py-2.5 text-sm text-white placeholder:text-slate-600
                          outline-none focus:border-slate-500 focus:bg-white/[0.06]
@@ -116,14 +148,21 @@ export default function LoginModal({ onClose }: Props) {
             />
           </label>
 
+          {error && (
+            <p className="text-xs text-red-400 -mt-1">{error}</p>
+          )}
+
           <button
             type="submit"
+            disabled={loading}
             className="mt-1 w-full py-2.5 rounded-lg text-sm font-semibold text-white
                        bg-indigo-600 hover:bg-indigo-500
-                       transition-colors duration-200 shadow-md shadow-indigo-900/40"
+                       transition-colors duration-200 shadow-md shadow-indigo-900/40
+                       disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            Ingresar
+            {loading ? 'Verificando...' : 'Ingresar'}
           </button>
+
         </form>
 
         {/* Link secundario */}

@@ -1,0 +1,1347 @@
+'use client'
+
+import { useEffect, useState, useRef } from 'react'
+import { supabase } from '@/lib/supabase'
+
+// ── Types ──────────────────────────────────────────────────────────────────
+
+type Client = {
+  id:               string
+  created_at:       string
+  business_name:    string
+  contact_name:     string
+  email:            string
+  phone:            string | null
+  country:          string | null
+  client_status:    string
+  services:         string[] | null
+  notes:            string | null
+  source_request_id: string | null
+}
+
+type Deliverable = {
+  id:         string
+  label:      string
+  done:       boolean
+  sort_order: number
+}
+
+type Project = {
+  id:                   string
+  created_at:           string
+  client_id:            string
+  name:                 string
+  description:          string | null
+  project_status:       string
+  progress:             number
+  current_task:         string | null
+  current_phase:        string | null
+  next_step:            string | null
+  start_date:           string | null
+  due_date:             string | null
+  results_date:         string | null
+  notes:                string | null
+  project_deliverables: Deliverable[]
+}
+
+type ClientStatus  = 'active' | 'inactive' | 'paused' | 'churned'
+type ProjectStatus = 'planning' | 'active' | 'paused' | 'review' | 'done' | 'cancelled'
+
+// ── Constants ──────────────────────────────────────────────────────────────
+
+const CLIENT_STATUSES: ClientStatus[]   = ['active', 'inactive', 'paused', 'churned']
+const PROJECT_STATUSES: ProjectStatus[] = ['planning', 'active', 'paused', 'review', 'done', 'cancelled']
+
+const CLIENT_STATUS_LABELS: Record<ClientStatus, string> = {
+  active:   'Activo',
+  inactive: 'Inactivo',
+  paused:   'Pausado',
+  churned:  'Perdido',
+}
+
+const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
+  planning:  'Planificando',
+  active:    'Activo',
+  paused:    'Pausado',
+  review:    'En revisión',
+  done:      'Completado',
+  cancelled: 'Cancelado',
+}
+
+const CLIENT_STATUS_STYLES: Record<ClientStatus, string> = {
+  active:   'text-emerald-400 bg-emerald-400/10 border-emerald-400/20',
+  inactive: 'text-slate-400  bg-slate-400/10   border-slate-400/20',
+  paused:   'text-yellow-400 bg-yellow-400/10  border-yellow-400/20',
+  churned:  'text-red-400/70 bg-red-400/10     border-red-400/20',
+}
+
+const PHASES = [
+  'Diagnóstico',
+  'Recolección de activos',
+  'Estrategia y estructura',
+  'Implementación',
+  'Revisión y ajustes',
+  'Seguimiento y optimización',
+]
+
+const PROJECT_STATUS_STYLES: Record<ProjectStatus, string> = {
+  planning:  'text-slate-400  bg-slate-400/10   border-slate-400/20',
+  active:    'text-emerald-400 bg-emerald-400/10 border-emerald-400/20',
+  paused:    'text-yellow-400 bg-yellow-400/10  border-yellow-400/20',
+  review:    'text-sky-400    bg-sky-400/10     border-sky-400/20',
+  done:      'text-violet-400 bg-violet-400/10  border-violet-400/20',
+  cancelled: 'text-red-400/70 bg-red-400/10     border-red-400/20',
+}
+
+// ── Form defaults ──────────────────────────────────────────────────────────
+
+const EMPTY_CLIENT_FORM = {
+  business_name: '',
+  contact_name:  '',
+  email:         '',
+  phone:         '',
+  country:       '',
+  client_status: 'active' as ClientStatus,
+  services:      '',
+  notes:         '',
+}
+
+const EMPTY_PROJECT_FORM = {
+  name:           '',
+  description:    '',
+  project_status: 'planning' as ProjectStatus,
+  progress:       0,
+  current_task:   '',
+  current_phase:  '',
+  next_step:      '',
+  start_date:     '',
+  due_date:       '',
+  results_date:   '',
+}
+
+// ── Helper components ──────────────────────────────────────────────────────
+
+function formatDate(iso: string) {
+  return new Date(iso).toLocaleDateString('es-PE', {
+    day: '2-digit', month: 'short', year: 'numeric',
+  })
+}
+
+function DetailRow({ label, value }: { label: string; value: string | null | undefined }) {
+  if (!value) return null
+  return (
+    <div className="grid gap-0.5">
+      <p className="text-[10px] font-semibold tracking-widest uppercase text-slate-600">{label}</p>
+      <p className="text-sm text-slate-200 leading-relaxed">{value}</p>
+    </div>
+  )
+}
+
+function ServiceTags({ services }: { services: string[] | null }) {
+  if (!services?.length) return <span className="text-slate-600 text-xs">—</span>
+  return (
+    <div className="flex flex-wrap gap-1">
+      {services.map(s => (
+        <span key={s} className="px-1.5 py-0.5 rounded text-[10px] font-medium
+                                  bg-white/[0.06] text-slate-300 border border-white/[0.08]">
+          {s}
+        </span>
+      ))}
+    </div>
+  )
+}
+
+function ProgressBar({ value }: { value: number }) {
+  const done = value === 100
+  return (
+    <div className="h-1 w-full rounded-full bg-white/[0.07] overflow-hidden">
+      <div
+        className="h-full rounded-full transition-all duration-300"
+        style={{
+          width: `${value}%`,
+          background: done ? 'rgb(167 139 250 / 0.65)' : 'rgb(148 163 184 / 0.35)',
+        }}
+      />
+    </div>
+  )
+}
+
+function DeliverablesList({
+  projectId,
+  deliverables,
+  onToggle,
+  onAdd,
+  onDelete,
+}: {
+  projectId:    string
+  deliverables: Deliverable[]
+  onToggle:     (projectId: string, delivId: string, done: boolean) => void
+  onAdd:        (projectId: string, label: string) => void
+  onDelete:     (projectId: string, delivId: string) => void
+}) {
+  const [input, setInput] = useState('')
+  const [adding, setAdding] = useState(false)
+
+  function submit() {
+    const label = input.trim()
+    if (!label) { setAdding(false); return }
+    onAdd(projectId, label)
+    setInput('')
+    setAdding(false)
+  }
+
+  return (
+    <div className="grid gap-1">
+      {deliverables.map(d => (
+        <div key={d.id} className="flex items-center gap-2 group">
+          <button
+            onClick={() => onToggle(projectId, d.id, !d.done)}
+            className={`shrink-0 h-3.5 w-3.5 rounded-sm border flex items-center justify-center
+                        transition-colors duration-150
+                        ${d.done
+                          ? 'bg-violet-500/30 border-violet-500/40'
+                          : 'border-white/[0.15] hover:border-white/30'
+                        }`}
+          >
+            {d.done && (
+              <svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor"
+                   strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="text-violet-300">
+                <polyline points="1.5 4 3 5.5 6.5 2" />
+              </svg>
+            )}
+          </button>
+          <span className={`flex-1 min-w-0 text-[11px] truncate transition-colors duration-150
+                            ${d.done ? 'line-through text-slate-600' : 'text-slate-300'}`}>
+            {d.label}
+          </span>
+          <button
+            onClick={() => onDelete(projectId, d.id)}
+            className="shrink-0 text-slate-700 hover:text-red-400/70 transition-colors duration-150
+                       opacity-0 group-hover:opacity-100"
+            aria-label="Eliminar entregable"
+          >
+            <svg width="9" height="9" viewBox="0 0 9 9" fill="none" stroke="currentColor"
+                 strokeWidth="1.6" strokeLinecap="round">
+              <line x1="1" y1="1" x2="8" y2="8" /><line x1="8" y1="1" x2="1" y2="8" />
+            </svg>
+          </button>
+        </div>
+      ))}
+
+      {adding ? (
+        <input
+          autoFocus
+          type="text"
+          placeholder="Nombre del entregable..."
+          value={input}
+          onChange={e => setInput(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === 'Enter') { e.preventDefault(); submit() }
+            if (e.key === 'Escape') { setAdding(false); setInput('') }
+          }}
+          onBlur={submit}
+          className="mt-0.5 w-full rounded-lg border border-white/[0.10] bg-white/[0.03]
+                     px-2 py-1 text-[11px] text-white placeholder-slate-600
+                     outline-none focus:border-slate-500 transition-colors duration-150"
+        />
+      ) : (
+        <button
+          onClick={() => setAdding(true)}
+          className="mt-0.5 flex items-center gap-1 text-[10px] text-slate-600
+                     hover:text-slate-400 transition-colors duration-150 w-fit"
+        >
+          <svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor"
+               strokeWidth="1.8" strokeLinecap="round">
+            <line x1="4" y1="1" x2="4" y2="7" /><line x1="1" y1="4" x2="7" y2="4" />
+          </svg>
+          Agregar entregable
+        </button>
+      )}
+    </div>
+  )
+}
+
+function ProjectsSection({
+  projects,
+  loading,
+  onNew,
+  onEdit,
+  onStatusChange,
+  onDeliverableToggle,
+  onDeliverableAdd,
+  onDeliverableDelete,
+}: {
+  projects:             Project[]
+  loading:              boolean
+  onNew:                () => void
+  onEdit:               (p: Project) => void
+  onStatusChange:       (id: string, status: string) => void
+  onDeliverableToggle:  (projectId: string, delivId: string, done: boolean) => void
+  onDeliverableAdd:     (projectId: string, label: string) => void
+  onDeliverableDelete:  (projectId: string, delivId: string) => void
+}) {
+  return (
+    <div className="grid gap-3">
+
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <p className="text-[10px] font-semibold tracking-widests uppercase text-slate-600">Proyectos</p>
+        <button
+          onClick={onNew}
+          className="flex items-center gap-1 text-[10px] font-semibold text-slate-500
+                     hover:text-white transition-colors duration-150"
+        >
+          <svg width="9" height="9" viewBox="0 0 9 9" fill="none" stroke="currentColor"
+               strokeWidth="1.8" strokeLinecap="round">
+            <line x1="4.5" y1="1" x2="4.5" y2="8" />
+            <line x1="1" y1="4.5" x2="8" y2="4.5" />
+          </svg>
+          Nuevo
+        </button>
+      </div>
+
+      {loading && (
+        <p className="text-[11px] text-slate-600">Cargando proyectos...</p>
+      )}
+
+      {!loading && projects.length === 0 && (
+        <div className="rounded-xl border border-white/[0.05] bg-white/[0.01] px-3 py-4 text-center">
+          <p className="text-[11px] text-slate-600">Sin proyectos aún.</p>
+          <button
+            onClick={onNew}
+            className="mt-1.5 text-[10px] text-slate-500 underline underline-offset-2
+                       hover:text-white transition-colors"
+          >
+            Agregar el primero
+          </button>
+        </div>
+      )}
+
+      {projects.map(p => (
+        <div key={p.id}
+             className="rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 py-3 grid gap-2">
+
+          {/* Nombre + estado */}
+          <div className="flex items-center gap-2">
+            <span className="flex-1 min-w-0 text-xs text-white font-medium truncate">{p.name}</span>
+            <select
+              value={p.project_status}
+              onChange={e => onStatusChange(p.id, e.target.value)}
+              className={`shrink-0 border rounded-full text-[10px] font-semibold px-2 py-0.5 outline-none
+                          cursor-pointer transition-all duration-150 appearance-none
+                          ${PROJECT_STATUS_STYLES[p.project_status as ProjectStatus] ?? PROJECT_STATUS_STYLES.planning}`}
+            >
+              {PROJECT_STATUSES.map(s => (
+                <option key={s} value={s} className="bg-[#0d0d17] text-slate-200">
+                  {PROJECT_STATUS_LABELS[s]}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Fase actual */}
+          {p.current_phase && (
+            <p className="text-[10px] text-slate-500 truncate">
+              <span className="text-slate-600 mr-1">Fase:</span>{p.current_phase}
+            </p>
+          )}
+
+          {/* Progreso */}
+          <ProgressBar value={p.progress} />
+
+          {/* % + tarea actual */}
+          <p className="text-[10px] text-slate-500 truncate">
+            <span className="text-slate-400 font-medium">{p.progress}%</span>
+            {p.current_task ? ` · ${p.current_task}` : ''}
+          </p>
+
+          {/* Entregables */}
+          <div className="pt-1 border-t border-white/[0.05] grid gap-1.5">
+            <p className="text-[10px] font-semibold tracking-widest uppercase text-slate-600">Entregables</p>
+            <DeliverablesList
+              projectId={p.id}
+              deliverables={p.project_deliverables}
+              onToggle={onDeliverableToggle}
+              onAdd={onDeliverableAdd}
+              onDelete={onDeliverableDelete}
+            />
+          </div>
+
+          {/* Siguiente paso + editar */}
+          <div className="flex items-center justify-between gap-2 pt-1">
+            {p.next_step ? (
+              <p className="min-w-0 text-[10px] text-slate-500 truncate">
+                <span className="text-slate-600 mr-1">→</span>{p.next_step}
+              </p>
+            ) : (
+              <span />
+            )}
+            <button
+              onClick={() => onEdit(p)}
+              aria-label="Editar proyecto"
+              className="shrink-0 text-slate-600 hover:text-slate-300 transition-colors duration-150"
+            >
+              <svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor"
+                   strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M8 1.5l1.5 1.5L3 9.5H1.5V8L8 1.5z" />
+              </svg>
+            </button>
+          </div>
+
+        </div>
+      ))}
+    </div>
+  )
+}
+
+// ── Main component ─────────────────────────────────────────────────────────
+
+export default function ClientesPage() {
+  // Clients
+  const [clients,     setClients]     = useState<Client[]>([])
+  const [loadingData, setLoadingData] = useState(true)
+  const [fetchError,  setFetchError]  = useState<string | null>(null)
+  const [saveError,   setSaveError]   = useState<string | null>(null)
+  const [selectedId,  setSelectedId]  = useState<string | null>(null)
+  const [showModal,   setShowModal]   = useState(false)
+  const [saving,      setSaving]      = useState(false)
+  const [form,        setForm]        = useState(EMPTY_CLIENT_FORM)
+
+  // Projects
+  const [projects,        setProjects]        = useState<Project[]>([])
+  const [loadingProjects, setLoadingProjects] = useState(false)
+  const [showProjectModal, setShowProjectModal] = useState(false)
+  const [editingProject,  setEditingProject]  = useState<Project | null>(null)
+  const [savingProject,   setSavingProject]   = useState(false)
+  const [projectForm,     setProjectForm]     = useState(EMPTY_PROJECT_FORM)
+  const [projectError,    setProjectError]    = useState<string | null>(null)
+
+  const errorTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const selected   = clients.find(c => c.id === selectedId) ?? null
+
+  // ── Effects ──
+
+  useEffect(() => {
+    load()
+    return () => { if (errorTimer.current) clearTimeout(errorTimer.current) }
+  }, [])
+
+  useEffect(() => {
+    if (!selectedId) { setProjects([]); return }
+    loadProjects(selectedId)
+  }, [selectedId])
+
+  useEffect(() => {
+    if (!selectedId && !showModal && !showProjectModal) return
+    function onKey(e: KeyboardEvent) {
+      if (e.key !== 'Escape') return
+      if (showProjectModal) { setShowProjectModal(false); return }
+      setSelectedId(null)
+      setShowModal(false)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [selectedId, showModal, showProjectModal])
+
+  // ── Data fetching ──
+
+  async function load() {
+    setLoadingData(true)
+    setFetchError(null)
+    const { data, error } = await supabase
+      .from('clients')
+      .select('id, created_at, business_name, contact_name, email, phone, country, client_status, services, notes, source_request_id')
+      .order('created_at', { ascending: false })
+    setLoadingData(false)
+    if (error) { setFetchError(`Error: ${error.message} (${error.code})`); return }
+    setClients(data ?? [])
+  }
+
+  async function loadProjects(clientId: string) {
+    setLoadingProjects(true)
+    const { data, error } = await supabase
+      .from('projects')
+      .select('*, project_deliverables(id, label, done, sort_order)')
+      .eq('client_id', clientId)
+      .order('created_at', { ascending: true })
+    setLoadingProjects(false)
+    if (!error) setProjects((data ?? []).map(p => ({
+      ...p,
+      project_deliverables: (p.project_deliverables ?? []).sort(
+        (a: Deliverable, b: Deliverable) => a.sort_order - b.sort_order
+      ),
+    })))
+  }
+
+  // ── Handlers ──
+
+  async function handleStatusChange(id: string, newStatus: string) {
+    const prev = clients.find(c => c.id === id)?.client_status ?? 'active'
+    setClients(cs => cs.map(c => c.id === id ? { ...c, client_status: newStatus } : c))
+    const { error } = await supabase
+      .from('clients').update({ client_status: newStatus }).eq('id', id)
+    if (error) {
+      setClients(cs => cs.map(c => c.id === id ? { ...c, client_status: prev } : c))
+      showSaveError('No se pudo actualizar el estado.')
+    }
+  }
+
+  async function handleProjectStatusChange(id: string, newStatus: string) {
+    setProjects(ps => ps.map(p => p.id === id ? { ...p, project_status: newStatus } : p))
+    await supabase.from('projects').update({ project_status: newStatus }).eq('id', id)
+  }
+
+  async function handleDeliverableToggle(projectId: string, delivId: string, done: boolean) {
+    setProjects(ps => ps.map(p => p.id !== projectId ? p : {
+      ...p,
+      project_deliverables: p.project_deliverables.map(d =>
+        d.id === delivId ? { ...d, done } : d
+      ),
+    }))
+    await supabase.from('project_deliverables').update({ done }).eq('id', delivId)
+  }
+
+  async function handleDeliverableAdd(projectId: string, label: string) {
+    const project = projects.find(p => p.id === projectId)
+    const sort_order = (project?.project_deliverables.length ?? 0)
+    const { data, error } = await supabase
+      .from('project_deliverables')
+      .insert({ project_id: projectId, label, done: false, sort_order })
+      .select('id, label, done, sort_order')
+      .single()
+    if (error || !data) return
+    setProjects(ps => ps.map(p => p.id !== projectId ? p : {
+      ...p,
+      project_deliverables: [...p.project_deliverables, data],
+    }))
+  }
+
+  async function handleDeliverableDelete(projectId: string, delivId: string) {
+    setProjects(ps => ps.map(p => p.id !== projectId ? p : {
+      ...p,
+      project_deliverables: p.project_deliverables.filter(d => d.id !== delivId),
+    }))
+    await supabase.from('project_deliverables').delete().eq('id', delivId)
+  }
+
+  async function handleCreate(e: React.FormEvent) {
+    e.preventDefault()
+    setSaving(true)
+    setSaveError(null)
+    const services = form.services.split(',').map(s => s.trim()).filter(Boolean)
+    const { data, error } = await supabase
+      .from('clients')
+      .insert({
+        business_name: form.business_name,
+        contact_name:  form.contact_name,
+        email:         form.email,
+        phone:         form.phone    || null,
+        country:       form.country  || null,
+        client_status: form.client_status,
+        services:      services.length ? services : null,
+        notes:         form.notes    || null,
+      })
+      .select()
+      .single()
+    setSaving(false)
+    if (error) { showSaveError(`No se pudo crear el cliente: ${error.message}`); return }
+    setClients(cs => [data, ...cs])
+    setShowModal(false)
+    setForm(EMPTY_CLIENT_FORM)
+    setSelectedId(data.id)
+  }
+
+  async function handleProjectSave(e: React.FormEvent) {
+    e.preventDefault()
+    setSavingProject(true)
+    setProjectError(null)
+    const payload = {
+      name:           projectForm.name,
+      description:    projectForm.description   || null,
+      project_status: projectForm.project_status,
+      progress:       projectForm.progress,
+      current_task:   projectForm.current_task  || null,
+      current_phase:  projectForm.current_phase || null,
+      next_step:      projectForm.next_step     || null,
+      start_date:     projectForm.start_date    || null,
+      due_date:       projectForm.due_date      || null,
+      results_date:   projectForm.results_date  || null,
+    }
+    if (editingProject) {
+      const { data, error } = await supabase
+        .from('projects').update(payload).eq('id', editingProject.id)
+        .select('*, project_deliverables(id, label, done, sort_order)').single()
+      setSavingProject(false)
+      if (error) { setProjectError(`Error: ${error.message} (${error.code})`); return }
+      if (data) {
+        setProjects(ps => ps.map(p => p.id === editingProject.id ? data : p))
+        setShowProjectModal(false)
+      }
+    } else {
+      const { data, error } = await supabase
+        .from('projects').insert({ ...payload, client_id: selectedId! })
+        .select('*, project_deliverables(id, label, done, sort_order)').single()
+      setSavingProject(false)
+      if (error) { setProjectError(`Error: ${error.message} (${error.code})`); return }
+      if (data) {
+        setProjects(ps => [...ps, { ...data, project_deliverables: data.project_deliverables ?? [] }])
+        setShowProjectModal(false)
+      }
+    }
+  }
+
+  // ── UI helpers ──
+
+  function showSaveError(msg: string) {
+    if (errorTimer.current) clearTimeout(errorTimer.current)
+    setSaveError(msg)
+    errorTimer.current = setTimeout(() => setSaveError(null), 4000)
+  }
+
+  function openModal() { setForm(EMPTY_CLIENT_FORM); setSaveError(null); setShowModal(true) }
+
+  function openNewProject() {
+    setEditingProject(null)
+    setProjectForm(EMPTY_PROJECT_FORM)
+    setProjectError(null)
+    setShowProjectModal(true)
+  }
+
+  function openEditProject(p: Project) {
+    setEditingProject(p)
+    setProjectForm({
+      name:           p.name,
+      description:    p.description   ?? '',
+      project_status: p.project_status as ProjectStatus,
+      progress:       p.progress,
+      current_task:   p.current_task  ?? '',
+      current_phase:  p.current_phase ?? '',
+      next_step:      p.next_step     ?? '',
+      start_date:     p.start_date    ?? '',
+      due_date:       p.due_date      ?? '',
+      results_date:   p.results_date  ?? '',
+    })
+    setProjectError(null)
+    setShowProjectModal(true)
+  }
+
+  function field(key: keyof typeof EMPTY_CLIENT_FORM) {
+    return {
+      value: form[key] as string,
+      onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
+        setForm(f => ({ ...f, [key]: e.target.value })),
+    }
+  }
+
+  // ── Render ──────────────────────────────────────────────────────────────
+
+  return (
+    <div className="flex gap-5 min-h-0">
+
+      {/* ── Lista ── */}
+      <div className="flex-1 min-w-0">
+
+        {/* Header */}
+        <div className="flex items-end justify-between mb-6">
+          <div>
+            <p className="text-xs font-semibold tracking-[0.2em] uppercase text-slate-500 mb-1">Panel</p>
+            <h1 className="text-2xl font-bold text-white">Clientes</h1>
+          </div>
+          <button
+            onClick={openModal}
+            className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold
+                       bg-white/[0.06] border border-white/[0.10] text-white
+                       hover:bg-white/[0.10] hover:border-white/[0.18]
+                       transition-colors duration-150"
+          >
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor"
+                 strokeWidth="2" strokeLinecap="round">
+              <line x1="7" y1="1" x2="7" y2="13" />
+              <line x1="1" y1="7" x2="13" y2="7" />
+            </svg>
+            Nuevo cliente
+          </button>
+        </div>
+
+        {saveError && (
+          <div className="mb-5 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-300">
+            {saveError}
+          </div>
+        )}
+
+        {loadingData && <p className="text-slate-500 text-sm">Cargando clientes...</p>}
+
+        {fetchError && (
+          <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-5 py-4 text-sm text-red-300">
+            {fetchError}
+          </div>
+        )}
+
+        {!loadingData && !fetchError && clients.length === 0 && (
+          <div className="rounded-2xl border border-white/[0.06] bg-white/[0.02] px-6 py-16 text-center">
+            <p className="text-slate-500 text-sm">Aún no hay clientes registrados.</p>
+            <button
+              onClick={openModal}
+              className="mt-4 text-xs text-slate-400 underline underline-offset-4 hover:text-white transition-colors"
+            >
+              Crear el primero
+            </button>
+          </div>
+        )}
+
+        {clients.length > 0 && (
+          <>
+            {/* Tabla — desktop */}
+            <div className="hidden md:block rounded-2xl border border-white/[0.07] overflow-hidden">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-white/[0.07] bg-white/[0.02]">
+                    {['Empresa', 'Contacto', 'País', 'Servicios', 'Estado', 'Alta'].map(h => (
+                      <th key={h} className="text-left px-5 py-3 text-xs font-semibold tracking-wide
+                                             text-slate-500 uppercase">
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {clients.map((c, i) => {
+                    const isSelected = selectedId === c.id
+                    return (
+                      <tr
+                        key={c.id}
+                        onClick={() => setSelectedId(prev => prev === c.id ? null : c.id)}
+                        className={`border-b border-white/[0.04] cursor-pointer transition-colors duration-150
+                                    ${isSelected
+                                      ? 'bg-white/[0.06]'
+                                      : i % 2 !== 0
+                                        ? 'bg-white/[0.015] hover:bg-white/[0.04]'
+                                        : 'hover:bg-white/[0.03]'
+                                    }`}
+                      >
+                        <td className="px-5 py-3.5 text-white font-medium">{c.business_name}</td>
+                        <td className="px-5 py-3.5 text-slate-300">{c.contact_name}</td>
+                        <td className="px-5 py-3.5 text-slate-400">{c.country ?? '—'}</td>
+                        <td className="px-5 py-3.5"><ServiceTags services={c.services} /></td>
+                        <td className="px-5 py-3.5" onClick={e => e.stopPropagation()}>
+                          <select
+                            value={c.client_status}
+                            onChange={e => handleStatusChange(c.id, e.target.value)}
+                            className={`border rounded-full text-[11px] font-semibold px-2.5 py-0.5 outline-none
+                                        cursor-pointer transition-all duration-150 appearance-none
+                                        ${CLIENT_STATUS_STYLES[c.client_status as ClientStatus] ?? CLIENT_STATUS_STYLES.inactive}`}
+                          >
+                            {CLIENT_STATUSES.map(s => (
+                              <option key={s} value={s} className="bg-[#0d0d17] text-slate-200">
+                                {CLIENT_STATUS_LABELS[s]}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="px-5 py-3.5 text-slate-500 whitespace-nowrap text-xs">
+                          {formatDate(c.created_at)}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Cards — mobile */}
+            <div className="md:hidden flex flex-col gap-3">
+              {clients.map(c => {
+                const isSelected = selectedId === c.id
+                const cls = CLIENT_STATUS_STYLES[c.client_status as ClientStatus] ?? CLIENT_STATUS_STYLES.inactive
+                return (
+                  <div
+                    key={c.id}
+                    onClick={() => setSelectedId(prev => prev === c.id ? null : c.id)}
+                    className={`rounded-2xl border px-5 py-4 grid gap-3 cursor-pointer transition-colors duration-150
+                                ${isSelected
+                                  ? 'border-white/[0.15] bg-white/[0.06]'
+                                  : 'border-white/[0.07] bg-white/[0.02] hover:border-white/[0.12]'
+                                }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-white font-semibold text-sm">{c.business_name}</span>
+                      <span className={`inline-flex items-center px-2 py-0.5 rounded-full
+                                       text-[11px] font-semibold border ${cls}`}>
+                        {CLIENT_STATUS_LABELS[c.client_status as ClientStatus] ?? c.client_status}
+                      </span>
+                    </div>
+                    <p className="text-slate-400 text-xs">{c.contact_name} · {c.email}</p>
+                    {c.services?.length ? <ServiceTags services={c.services} /> : null}
+                    <p className="text-slate-600 text-xs">
+                      {formatDate(c.created_at)} · {c.country ?? 'País no indicado'}
+                    </p>
+                  </div>
+                )
+              })}
+            </div>
+
+            <p className="mt-4 text-xs text-slate-600">
+              {clients.length} cliente{clients.length !== 1 ? 's' : ''} registrado{clients.length !== 1 ? 's' : ''}
+            </p>
+          </>
+        )}
+      </div>
+
+      {/* ── Panel de detalle — desktop ── */}
+      {selected && (
+        <aside className="hidden md:flex flex-col w-80 shrink-0 rounded-2xl border border-white/[0.08]
+                          bg-[#0d0d17] overflow-hidden">
+
+          <div className="flex items-center justify-between px-5 py-4 border-b border-white/[0.06]">
+            <p className="text-xs font-semibold tracking-widest uppercase text-slate-500">Detalle</p>
+            <button
+              onClick={() => setSelectedId(null)}
+              aria-label="Cerrar detalle"
+              className="grid h-6 w-6 place-items-center rounded-md text-slate-500
+                         hover:text-white hover:bg-white/5 transition-colors duration-150"
+            >
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"
+                   strokeWidth="1.8" strokeLinecap="round">
+                <line x1="1" y1="1" x2="11" y2="11" /><line x1="11" y1="1" x2="1" y2="11" />
+              </svg>
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto px-5 py-5 flex flex-col gap-5">
+
+            <div>
+              <h2 className="text-base font-bold text-white leading-snug mb-0.5">{selected.business_name}</h2>
+              <p className="text-xs text-slate-500">{formatDate(selected.created_at)}</p>
+            </div>
+
+            <div className="grid gap-1.5">
+              <p className="text-[10px] font-semibold tracking-widest uppercase text-slate-600">Estado</p>
+              <select
+                value={selected.client_status}
+                onChange={e => handleStatusChange(selected.id, e.target.value)}
+                className={`self-start border rounded-full text-[11px] font-semibold px-2.5 py-0.5 outline-none
+                            cursor-pointer transition-all duration-150 appearance-none
+                            ${CLIENT_STATUS_STYLES[selected.client_status as ClientStatus] ?? CLIENT_STATUS_STYLES.inactive}`}
+              >
+                {CLIENT_STATUSES.map(s => (
+                  <option key={s} value={s} className="bg-[#0d0d17] text-slate-200">
+                    {CLIENT_STATUS_LABELS[s]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="h-px bg-white/[0.05]" />
+
+            <div className="flex flex-col gap-4">
+              <DetailRow label="Contacto"  value={selected.contact_name} />
+              <DetailRow label="Email"     value={selected.email} />
+              <DetailRow label="Teléfono"  value={selected.phone} />
+              <DetailRow label="País"      value={selected.country} />
+            </div>
+
+            {selected.services?.length ? (
+              <>
+                <div className="h-px bg-white/[0.05]" />
+                <div className="grid gap-1.5">
+                  <p className="text-[10px] font-semibold tracking-widests uppercase text-slate-600">Servicios</p>
+                  <ServiceTags services={selected.services} />
+                </div>
+              </>
+            ) : null}
+
+            {selected.notes && (
+              <>
+                <div className="h-px bg-white/[0.05]" />
+                <div className="grid gap-0.5">
+                  <p className="text-[10px] font-semibold tracking-widest uppercase text-slate-600">Notas</p>
+                  <p className="text-sm text-slate-300 leading-relaxed whitespace-pre-wrap">{selected.notes}</p>
+                </div>
+              </>
+            )}
+
+            {selected.source_request_id && (
+              <>
+                <div className="h-px bg-white/[0.05]" />
+                <div className="grid gap-0.5">
+                  <p className="text-[10px] font-semibold tracking-widest uppercase text-slate-600">Origen</p>
+                  <p className="text-[11px] text-slate-500 font-mono break-all">{selected.source_request_id}</p>
+                </div>
+              </>
+            )}
+
+            <div className="h-px bg-white/[0.05]" />
+
+            <ProjectsSection
+              projects={projects}
+              loading={loadingProjects}
+              onNew={openNewProject}
+              onEdit={openEditProject}
+              onStatusChange={handleProjectStatusChange}
+              onDeliverableToggle={handleDeliverableToggle}
+              onDeliverableAdd={handleDeliverableAdd}
+              onDeliverableDelete={handleDeliverableDelete}
+            />
+
+          </div>
+        </aside>
+      )}
+
+      {/* ── Panel detalle — mobile overlay ── */}
+      {selected && (
+        <div className="md:hidden fixed inset-0 z-50 flex flex-col">
+          <div
+            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+            onClick={() => setSelectedId(null)}
+          />
+          <div className="relative mt-auto w-full max-h-[85vh] rounded-t-2xl border-t border-white/[0.08]
+                          bg-[#0d0d17] overflow-y-auto">
+
+            <div className="flex items-center justify-between px-5 py-4 border-b border-white/[0.06]
+                            sticky top-0 bg-[#0d0d17]">
+              <p className="text-xs font-semibold tracking-widest uppercase text-slate-500">Detalle</p>
+              <button
+                onClick={() => setSelectedId(null)}
+                className="grid h-6 w-6 place-items-center rounded-md text-slate-500 hover:text-white hover:bg-white/5"
+              >
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"
+                     strokeWidth="1.8" strokeLinecap="round">
+                  <line x1="1" y1="1" x2="11" y2="11" /><line x1="11" y1="1" x2="1" y2="11" />
+                </svg>
+              </button>
+            </div>
+
+            <div className="px-5 py-5 flex flex-col gap-5">
+
+              <div>
+                <h2 className="text-base font-bold text-white mb-0.5">{selected.business_name}</h2>
+                <p className="text-xs text-slate-500">{formatDate(selected.created_at)}</p>
+              </div>
+
+              <div className="grid gap-1.5">
+                <p className="text-[10px] font-semibold tracking-widest uppercase text-slate-600">Estado</p>
+                <select
+                  value={selected.client_status}
+                  onChange={e => handleStatusChange(selected.id, e.target.value)}
+                  className={`self-start border rounded-full text-[11px] font-semibold px-2.5 py-0.5 outline-none
+                              cursor-pointer transition-all duration-150 appearance-none
+                              ${CLIENT_STATUS_STYLES[selected.client_status as ClientStatus] ?? CLIENT_STATUS_STYLES.inactive}`}
+                >
+                  {CLIENT_STATUSES.map(s => (
+                    <option key={s} value={s} className="bg-[#0d0d17] text-slate-200">
+                      {CLIENT_STATUS_LABELS[s]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="h-px bg-white/[0.05]" />
+
+              <div className="flex flex-col gap-4">
+                <DetailRow label="Contacto"  value={selected.contact_name} />
+                <DetailRow label="Email"     value={selected.email} />
+                <DetailRow label="Teléfono"  value={selected.phone} />
+                <DetailRow label="País"      value={selected.country} />
+              </div>
+
+              {selected.services?.length ? (
+                <>
+                  <div className="h-px bg-white/[0.05]" />
+                  <div className="grid gap-1.5">
+                    <p className="text-[10px] font-semibold tracking-widest uppercase text-slate-600">Servicios</p>
+                    <ServiceTags services={selected.services} />
+                  </div>
+                </>
+              ) : null}
+
+              {selected.notes && (
+                <>
+                  <div className="h-px bg-white/[0.05]" />
+                  <div className="grid gap-0.5">
+                    <p className="text-[10px] font-semibold tracking-widest uppercase text-slate-600">Notas</p>
+                    <p className="text-sm text-slate-300 leading-relaxed whitespace-pre-wrap">{selected.notes}</p>
+                  </div>
+                </>
+              )}
+
+              <div className="h-px bg-white/[0.05]" />
+
+              <ProjectsSection
+                projects={projects}
+                loading={loadingProjects}
+                onNew={openNewProject}
+                onEdit={openEditProject}
+                onStatusChange={handleProjectStatusChange}
+                onDeliverableToggle={handleDeliverableToggle}
+                onDeliverableAdd={handleDeliverableAdd}
+                onDeliverableDelete={handleDeliverableDelete}
+              />
+
+              <div className="pb-4" />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Modal crear cliente ── */}
+      {showModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            className="absolute inset-0 bg-black/70 backdrop-blur-sm"
+            onClick={() => setShowModal(false)}
+          />
+          <div className="relative w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl
+                          border border-white/[0.10] bg-[#0d0d17] shadow-2xl">
+
+            <div className="flex items-center justify-between px-6 py-5 border-b border-white/[0.06]
+                            sticky top-0 bg-[#0d0d17]">
+              <div>
+                <p className="text-[10px] font-semibold tracking-widest uppercase text-slate-600">Clientes</p>
+                <h2 className="text-base font-bold text-white mt-0.5">Nuevo cliente</h2>
+              </div>
+              <button
+                onClick={() => setShowModal(false)}
+                className="grid h-7 w-7 place-items-center rounded-md text-slate-500
+                           hover:text-white hover:bg-white/5 transition-colors duration-150"
+              >
+                <svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor"
+                     strokeWidth="1.8" strokeLinecap="round">
+                  <line x1="1" y1="1" x2="12" y2="12" /><line x1="12" y1="1" x2="1" y2="12" />
+                </svg>
+              </button>
+            </div>
+
+            <form onSubmit={handleCreate} className="px-6 py-6 grid grid-cols-2 gap-x-5 gap-y-5">
+
+              <div className="col-span-2 md:col-span-1 grid gap-1.5">
+                <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
+                  Empresa / Proyecto <span className="text-red-400">*</span>
+                </label>
+                <input required type="text" placeholder="Acme Studio" {...field('business_name')}
+                  className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
+                             px-3.5 py-2.5 text-sm text-white placeholder-slate-600
+                             outline-none focus:border-slate-500 transition-colors duration-150" />
+              </div>
+
+              <div className="col-span-2 md:col-span-1 grid gap-1.5">
+                <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
+                  Nombre de contacto <span className="text-red-400">*</span>
+                </label>
+                <input required type="text" placeholder="María García" {...field('contact_name')}
+                  className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
+                             px-3.5 py-2.5 text-sm text-white placeholder-slate-600
+                             outline-none focus:border-slate-500 transition-colors duration-150" />
+              </div>
+
+              <div className="col-span-2 md:col-span-1 grid gap-1.5">
+                <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
+                  Email <span className="text-red-400">*</span>
+                </label>
+                <input required type="email" placeholder="maria@acme.com" {...field('email')}
+                  className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
+                             px-3.5 py-2.5 text-sm text-white placeholder-slate-600
+                             outline-none focus:border-slate-500 transition-colors duration-150" />
+              </div>
+
+              <div className="col-span-2 md:col-span-1 grid gap-1.5">
+                <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">Teléfono</label>
+                <input type="tel" placeholder="+51 999 000 111" {...field('phone')}
+                  className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
+                             px-3.5 py-2.5 text-sm text-white placeholder-slate-600
+                             outline-none focus:border-slate-500 transition-colors duration-150" />
+              </div>
+
+              <div className="col-span-2 md:col-span-1 grid gap-1.5">
+                <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">País</label>
+                <input type="text" placeholder="Perú" {...field('country')}
+                  className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
+                             px-3.5 py-2.5 text-sm text-white placeholder-slate-600
+                             outline-none focus:border-slate-500 transition-colors duration-150" />
+              </div>
+
+              <div className="col-span-2 md:col-span-1 grid gap-1.5">
+                <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">Estado</label>
+                <select {...field('client_status')}
+                  className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
+                             px-3.5 py-2.5 text-sm text-white outline-none
+                             focus:border-slate-500 transition-colors duration-150">
+                  {CLIENT_STATUSES.map(s => (
+                    <option key={s} value={s} className="bg-[#0d0d17]">{CLIENT_STATUS_LABELS[s]}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="col-span-2 grid gap-1.5">
+                <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
+                  Servicios <span className="text-slate-600 normal-case font-normal">(separados por coma)</span>
+                </label>
+                <input type="text" placeholder="web, branding, social" {...field('services')}
+                  className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
+                             px-3.5 py-2.5 text-sm text-white placeholder-slate-600
+                             outline-none focus:border-slate-500 transition-colors duration-150" />
+              </div>
+
+              <div className="col-span-2 grid gap-1.5">
+                <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">Notas internas</label>
+                <textarea rows={3} placeholder="Observaciones, contexto del cliente..." {...field('notes')}
+                  className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
+                             px-3.5 py-2.5 text-sm text-white placeholder-slate-600
+                             outline-none focus:border-slate-500 resize-none transition-colors duration-150" />
+              </div>
+
+              {saveError && (
+                <div className="col-span-2 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-300">
+                  {saveError}
+                </div>
+              )}
+
+              <div className="col-span-2 flex items-center justify-end gap-3 pt-2">
+                <button type="button" onClick={() => setShowModal(false)}
+                  className="px-4 py-2 rounded-xl text-sm text-slate-400 hover:text-white
+                             hover:bg-white/[0.05] transition-colors duration-150">
+                  Cancelar
+                </button>
+                <button type="submit" disabled={saving}
+                  className="px-5 py-2 rounded-xl text-sm font-semibold text-white
+                             bg-white/[0.08] border border-white/[0.12]
+                             hover:bg-white/[0.13] hover:border-white/[0.20]
+                             disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150">
+                  {saving ? 'Guardando...' : 'Crear cliente'}
+                </button>
+              </div>
+
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── Modal proyecto (crear / editar) ── */}
+      {showProjectModal && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+          <div
+            className="absolute inset-0 bg-black/70 backdrop-blur-sm"
+            onClick={() => setShowProjectModal(false)}
+          />
+          <div className="relative w-full max-w-md max-h-[85vh] overflow-y-auto rounded-2xl
+                          border border-white/[0.10] bg-[#0d0d17] shadow-2xl">
+
+            <div className="flex items-center justify-between px-6 py-5 border-b border-white/[0.06]
+                            sticky top-0 bg-[#0d0d17]">
+              <div>
+                <p className="text-[10px] font-semibold tracking-widest uppercase text-slate-600">
+                  {selected?.business_name}
+                </p>
+                <h2 className="text-base font-bold text-white mt-0.5">
+                  {editingProject ? 'Editar proyecto' : 'Nuevo proyecto'}
+                </h2>
+              </div>
+              <button
+                onClick={() => setShowProjectModal(false)}
+                className="grid h-7 w-7 place-items-center rounded-md text-slate-500
+                           hover:text-white hover:bg-white/5 transition-colors duration-150"
+              >
+                <svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor"
+                     strokeWidth="1.8" strokeLinecap="round">
+                  <line x1="1" y1="1" x2="12" y2="12" /><line x1="12" y1="1" x2="1" y2="12" />
+                </svg>
+              </button>
+            </div>
+
+            <form onSubmit={handleProjectSave} className="px-6 py-6 grid gap-5">
+
+              {/* Nombre */}
+              <div className="grid gap-1.5">
+                <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
+                  Nombre <span className="text-red-400">*</span>
+                </label>
+                <input
+                  required
+                  type="text"
+                  placeholder="Web principal, Branding..."
+                  value={projectForm.name}
+                  onChange={e => setProjectForm(f => ({ ...f, name: e.target.value }))}
+                  className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
+                             px-3.5 py-2.5 text-sm text-white placeholder-slate-600
+                             outline-none focus:border-slate-500 transition-colors duration-150"
+                />
+              </div>
+
+              {/* Estado + Avance */}
+              <div className="grid grid-cols-2 gap-4">
+                <div className="grid gap-1.5">
+                  <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">Estado</label>
+                  <select
+                    value={projectForm.project_status}
+                    onChange={e => setProjectForm(f => ({ ...f, project_status: e.target.value as ProjectStatus }))}
+                    className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
+                               px-3 py-2.5 text-sm text-white outline-none
+                               focus:border-slate-500 transition-colors duration-150"
+                  >
+                    {PROJECT_STATUSES.map(s => (
+                      <option key={s} value={s} className="bg-[#0d0d17]">{PROJECT_STATUS_LABELS[s]}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="grid gap-1.5">
+                  <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
+                    Avance —{' '}
+                    <span className="text-white normal-case font-semibold">{projectForm.progress}%</span>
+                  </label>
+                  <input
+                    type="range"
+                    min="0" max="100" step="5"
+                    value={projectForm.progress}
+                    onChange={e => setProjectForm(f => ({ ...f, progress: Number(e.target.value) }))}
+                    className="mt-2.5 w-full accent-slate-400"
+                  />
+                </div>
+              </div>
+
+              {/* Fase actual + Tarea actual */}
+              <div className="grid grid-cols-2 gap-4">
+                <div className="grid gap-1.5">
+                  <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
+                    Fase actual
+                  </label>
+                  <select
+                    value={projectForm.current_phase}
+                    onChange={e => setProjectForm(f => ({ ...f, current_phase: e.target.value }))}
+                    className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
+                               px-3 py-2.5 text-sm text-white outline-none
+                               focus:border-slate-500 transition-colors duration-150"
+                  >
+                    <option value="" className="bg-[#0d0d17] text-slate-500">— Sin fase —</option>
+                    {PHASES.map((ph, i) => (
+                      <option key={ph} value={ph} className="bg-[#0d0d17] text-white">
+                        {i + 1}. {ph}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="grid gap-1.5">
+                  <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
+                    ¿Qué se está haciendo?
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Maquetando home..."
+                    value={projectForm.current_task}
+                    onChange={e => setProjectForm(f => ({ ...f, current_task: e.target.value }))}
+                    className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
+                               px-3.5 py-2.5 text-sm text-white placeholder-slate-600
+                               outline-none focus:border-slate-500 transition-colors duration-150"
+                  />
+                </div>
+              </div>
+
+              {/* Siguiente paso */}
+              <div className="grid gap-1.5">
+                <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
+                  Siguiente paso
+                </label>
+                <input
+                  type="text"
+                  placeholder="Enviar propuesta de paleta de colores..."
+                  value={projectForm.next_step}
+                  onChange={e => setProjectForm(f => ({ ...f, next_step: e.target.value }))}
+                  className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
+                             px-3.5 py-2.5 text-sm text-white placeholder-slate-600
+                             outline-none focus:border-slate-500 transition-colors duration-150"
+                />
+              </div>
+
+              {/* Descripción */}
+              <div className="grid gap-1.5">
+                <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
+                  Descripción
+                </label>
+                <input
+                  type="text"
+                  placeholder="Breve descripción del proyecto..."
+                  value={projectForm.description}
+                  onChange={e => setProjectForm(f => ({ ...f, description: e.target.value }))}
+                  className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
+                             px-3.5 py-2.5 text-sm text-white placeholder-slate-600
+                             outline-none focus:border-slate-500 transition-colors duration-150"
+                />
+              </div>
+
+              {/* Fechas */}
+              <div className="grid grid-cols-2 gap-4">
+                <div className="grid gap-1.5">
+                  <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">Inicio</label>
+                  <input
+                    type="date"
+                    value={projectForm.start_date}
+                    onChange={e => setProjectForm(f => ({ ...f, start_date: e.target.value }))}
+                    className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
+                               px-3 py-2.5 text-sm text-white outline-none
+                               focus:border-slate-500 transition-colors duration-150"
+                  />
+                </div>
+                <div className="grid gap-1.5">
+                  <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
+                    Obj. de entrega
+                  </label>
+                  <input
+                    type="date"
+                    value={projectForm.due_date}
+                    onChange={e => setProjectForm(f => ({ ...f, due_date: e.target.value }))}
+                    className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
+                               px-3 py-2.5 text-sm text-white outline-none
+                               focus:border-slate-500 transition-colors duration-150"
+                  />
+                </div>
+              </div>
+
+              {/* Fecha primeros resultados */}
+              <div className="grid gap-1.5">
+                <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
+                  Primeros resultados estimados
+                </label>
+                <input
+                  type="date"
+                  value={projectForm.results_date}
+                  onChange={e => setProjectForm(f => ({ ...f, results_date: e.target.value }))}
+                  className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
+                             px-3 py-2.5 text-sm text-white outline-none
+                             focus:border-slate-500 transition-colors duration-150"
+                />
+              </div>
+
+              {projectError && (
+                <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-300">
+                  {projectError}
+                </div>
+              )}
+
+              {/* Acciones */}
+              <div className="flex items-center justify-end gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowProjectModal(false)}
+                  className="px-4 py-2 rounded-xl text-sm text-slate-400 hover:text-white
+                             hover:bg-white/[0.05] transition-colors duration-150"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingProject}
+                  className="px-5 py-2 rounded-xl text-sm font-semibold text-white
+                             bg-white/[0.08] border border-white/[0.12]
+                             hover:bg-white/[0.13] hover:border-white/[0.20]
+                             disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150"
+                >
+                  {savingProject ? 'Guardando...' : editingProject ? 'Guardar cambios' : 'Crear proyecto'}
+                </button>
+              </div>
+
+            </form>
+          </div>
+        </div>
+      )}
+
+    </div>
+  )
+}
