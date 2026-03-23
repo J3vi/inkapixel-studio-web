@@ -13,7 +13,7 @@ type ProjectRow = {
   progress:       number
   current_phase:  string | null
   current_task:   string | null
-  clients:        { id: string; business_name: string } | null
+  clients:        { id: string; business_name: string; image_url: string | null } | null
 }
 
 type ProjectStatus = 'planning' | 'active' | 'paused' | 'review' | 'done' | 'cancelled'
@@ -47,6 +47,24 @@ const PROJECT_STATUS_STYLES: Record<ProjectStatus, string> = {
   cancelled: 'text-red-400/70 bg-red-400/10     border-red-400/20',
 }
 
+const PROJECT_STATUS_ACCENT: Record<ProjectStatus, string> = {
+  planning:  'bg-slate-400/30',
+  active:    'bg-emerald-400/50',
+  paused:    'bg-yellow-400/40',
+  review:    'bg-sky-400/45',
+  done:      'bg-violet-400/45',
+  cancelled: 'bg-red-400/25',
+}
+
+const PROJECT_STATUS_DOT: Record<ProjectStatus, string> = {
+  planning:  'bg-slate-400',
+  active:    'bg-emerald-400',
+  paused:    'bg-yellow-400',
+  review:    'bg-sky-400',
+  done:      'bg-violet-400',
+  cancelled: 'bg-red-400/70',
+}
+
 // ── Placeholder helpers ────────────────────────────────────────────────────
 
 function clientHue(name: string) {
@@ -56,7 +74,41 @@ function clientHue(name: string) {
 }
 
 function initials(name: string) {
-  return name.split(' ').slice(0, 2).map(w => w[0]).join('').toUpperCase()
+  return name.split(' ').filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase()
+}
+
+// ── ClientAvatar ───────────────────────────────────────────────────────────
+
+function ClientAvatar({
+  url, name,
+}: {
+  url:  string | null
+  name: string
+}) {
+  const ini = name ? initials(name) : '—'
+  const hue = clientHue(name || '?')
+
+  if (url) {
+    return (
+      <img
+        src={url}
+        alt={name}
+        className="h-11 w-11 rounded-full object-cover border border-white/[0.10] shrink-0"
+      />
+    )
+  }
+  return (
+    <div
+      className="h-11 w-11 rounded-full flex items-center justify-center
+                 text-sm font-bold shrink-0 border border-white/[0.08]"
+      style={{
+        background: `hsl(${hue} 22% 12%)`,
+        color:      `hsl(${hue} 55% 62%)`,
+      }}
+    >
+      {ini}
+    </div>
+  )
 }
 
 // ── Helper components ──────────────────────────────────────────────────────
@@ -92,7 +144,7 @@ export default function ProyectosPage() {
     setFetchError(null)
     const { data, error } = await supabase
       .from('projects')
-      .select('id, name, project_status, progress, current_phase, current_task, clients(id, business_name)')
+      .select('id, name, project_status, progress, current_phase, current_task, clients(id, business_name, image_url)')
       .order('created_at', { ascending: false })
     setLoading(false)
     if (error) { setFetchError(`Error: ${error.message} (${error.code})`); return }
@@ -130,70 +182,75 @@ export default function ProyectosPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {projects.map(p => {
               const clientName = p.clients?.business_name ?? ''
-              const hue        = clientHue(clientName || p.name)
-              const statusCls  = PROJECT_STATUS_STYLES[p.project_status as ProjectStatus] ?? PROJECT_STATUS_STYLES.planning
+              const imageUrl   = p.clients?.image_url     ?? null
+              const status     = p.project_status as ProjectStatus
+              const statusCls  = PROJECT_STATUS_STYLES[status] ?? PROJECT_STATUS_STYLES.planning
+              const accent     = PROJECT_STATUS_ACCENT[status]  ?? PROJECT_STATUS_ACCENT.planning
+              const dot        = PROJECT_STATUS_DOT[status]     ?? PROJECT_STATUS_DOT.planning
               const phaseIdx   = p.current_phase ? PHASES.indexOf(p.current_phase) : -1
 
               return (
                 <div
                   key={p.id}
                   onClick={() => router.push(`/dashboard/proyectos/${p.id}`)}
-                  className="rounded-2xl border border-white/[0.07] bg-white/[0.02]
+                  className="group rounded-2xl border border-white/[0.07] bg-white/[0.02]
                              hover:border-white/[0.13] hover:bg-white/[0.035]
                              overflow-hidden cursor-pointer transition-all duration-150 flex flex-col"
                 >
-                  {/* Cover */}
-                  <div
-                    className="h-20 w-full flex items-center justify-center shrink-0 relative overflow-hidden"
-                    style={{ background: `hsl(${hue} 22% 10%)` }}
-                  >
-                    <div
-                      className="absolute inset-0"
-                      style={{
-                        background: `radial-gradient(ellipse at 50% 60%, hsl(${hue} 40% 20% / 0.5) 0%, transparent 70%)`,
-                      }}
-                    />
-                    <span
-                      className="relative z-10 text-xl font-bold tracking-tight select-none"
-                      style={{ color: `hsl(${hue} 55% 65%)` }}
-                    >
-                      {clientName ? initials(clientName) : '—'}
-                    </span>
-                  </div>
+                  {/* Status accent strip */}
+                  <div className={`h-[2.5px] w-full shrink-0 ${accent}`} />
 
                   {/* Body */}
-                  <div className="flex flex-col gap-3 px-4 py-4 flex-1">
+                  <div className="flex flex-col gap-3 px-4 pt-4 pb-4 flex-1">
 
-                    <div className="flex items-start justify-between gap-2">
-                      <p className="text-sm font-semibold text-white leading-snug line-clamp-2 flex-1">
-                        {p.name}
-                      </p>
-                      <span
-                        className={`shrink-0 border rounded-full text-[10px] font-semibold px-2 py-0.5
-                                    ${statusCls}`}
-                      >
-                        {PROJECT_STATUS_LABELS[p.project_status as ProjectStatus] ?? p.project_status}
-                      </span>
+                    {/* Avatar + nombre + estado */}
+                    <div className="flex items-start gap-3">
+                      <ClientAvatar url={imageUrl} name={clientName || p.name} />
+                      <div className="flex-1 min-w-0 pt-0.5">
+                        <p className="text-[13px] font-bold text-white leading-snug line-clamp-2 mb-1.5">
+                          {p.name}
+                        </p>
+                        <span className={`inline-flex items-center gap-1.5 border rounded-full
+                                          text-[10px] font-semibold px-2 py-0.5 ${statusCls}`}>
+                          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dot}`} />
+                          {PROJECT_STATUS_LABELS[status] ?? status}
+                        </span>
+                      </div>
                     </div>
 
+                    {/* Cliente */}
                     {clientName && (
-                      <p className="text-[11px] text-slate-500 truncate -mt-1">{clientName}</p>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none"
+                             stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
+                             className="shrink-0 text-slate-600">
+                          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                          <circle cx="12" cy="7" r="4" />
+                        </svg>
+                        <p className="text-[11px] text-slate-500 truncate">{clientName}</p>
+                      </div>
                     )}
 
+                    {/* Fase */}
                     {p.current_phase && (
                       <p className="text-[11px] text-slate-400 truncate">
-                        {phaseIdx >= 0 && (
-                          <span className="text-slate-600 mr-1">{phaseIdx + 1}/{PHASES.length} ·</span>
-                        )}
+                        {phaseIdx >= 0
+                          ? <span className="text-slate-600 mr-1">{phaseIdx + 1}/{PHASES.length} ·</span>
+                          : null
+                        }
                         {p.current_phase}
                       </p>
                     )}
 
+                    {/* Progreso */}
                     <div className="grid gap-1.5 mt-auto pt-1">
                       <ProgressBar value={p.progress} />
                       <p className="text-[10px] text-slate-500">
                         <span className="text-slate-400 font-medium">{p.progress}%</span>
-                        {p.current_task ? ` · ${p.current_task}` : ''}
+                        {p.current_task
+                          ? <span className="text-slate-600"> · {p.current_task}</span>
+                          : null
+                        }
                       </p>
                     </div>
 
@@ -203,7 +260,7 @@ export default function ProyectosPage() {
             })}
           </div>
 
-          <p className="mt-5 text-xs text-slate-600">
+          <p className="mt-5 text-xs text-slate-700">
             {projects.length} proyecto{projects.length !== 1 ? 's' : ''} en total
           </p>
         </>

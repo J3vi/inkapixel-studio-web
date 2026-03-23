@@ -361,7 +361,7 @@ export default function DiagnosticoPage() {
     <div className="max-w-2xl mx-auto">
 
       {/* Breadcrumb */}
-      <div className="mb-7">
+      <div className="mb-5">
         <p className="text-xs font-semibold tracking-[0.2em] uppercase text-slate-500 mb-1">Panel</p>
         <h1 className="text-2xl font-bold text-white leading-tight">
           <Link href="/dashboard/proyectos"
@@ -376,6 +376,38 @@ export default function DiagnosticoPage() {
           <span className="text-slate-700 mx-2 font-light select-none">/</span>
           Diagnóstico
         </h1>
+      </div>
+
+      {/* Vistas hermanas */}
+      <div className="flex items-center gap-1.5 mb-7">
+        <Link
+          href={`/dashboard/proyectos/${project.id}`}
+          className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-white/10
+                     bg-white/[0.04] text-slate-400 hover:bg-white/[0.08] hover:text-white
+                     transition-all duration-150"
+        >
+          Proyecto
+        </Link>
+        <span className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-white/15
+                         bg-white/[0.08] text-white">
+          Diagnóstico
+        </span>
+        <Link
+          href={`/dashboard/proyectos/${project.id}/ruta`}
+          className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-white/10
+                     bg-white/[0.04] text-slate-400 hover:bg-white/[0.08] hover:text-white
+                     transition-all duration-150"
+        >
+          Ruta
+        </Link>
+        <Link
+          href={`/dashboard/proyectos/${project.id}/ofertas`}
+          className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-white/10
+                     bg-white/[0.04] text-slate-400 hover:bg-white/[0.08] hover:text-white
+                     transition-all duration-150"
+        >
+          Ofertas
+        </Link>
       </div>
 
       {/* ── Sin diagnóstico ── */}

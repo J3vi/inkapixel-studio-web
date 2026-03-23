@@ -85,14 +85,32 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [sideOpen, setSideOpen] = useState(false)
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      if (!data.session) {
+    async function checkAccess() {
+      const { data: { session } } = await supabase.auth.getSession()
+
+      if (!session) {
         router.replace('/')
-      } else {
-        setUser(data.session.user)
-        setChecking(false)
+        return
       }
-    })
+
+      // Verify role: clients must not access the internal dashboard
+      const { data: access } = await supabase
+        .from('client_access')
+        .select('role')
+        .eq('user_id', session.user.id)
+        .eq('is_active', true)
+        .maybeSingle()
+
+      if (access?.role === 'client') {
+        router.replace('/portal')
+        return
+      }
+
+      setUser(session.user)
+      setChecking(false)
+    }
+
+    checkAccess()
   }, [router])
 
   async function handleSignOut() {
@@ -176,7 +194,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   )
 
   return (
-    <div className="min-h-screen bg-[#0a0a0f] flex">
+    <div className="h-screen bg-[#0a0a0f] flex overflow-hidden">
 
       {/* Sidebar desktop */}
       <Sidebar />

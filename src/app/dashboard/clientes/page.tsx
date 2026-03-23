@@ -16,6 +16,7 @@ type Client = {
   client_status:    string
   services:         string[] | null
   notes:            string | null
+  image_url:        string | null
   source_request_id: string | null
 }
 
@@ -75,6 +76,20 @@ const CLIENT_STATUS_STYLES: Record<ClientStatus, string> = {
   churned:  'text-red-400/70 bg-red-400/10     border-red-400/20',
 }
 
+const CLIENT_STATUS_ACCENT: Record<ClientStatus, string> = {
+  active:   'bg-emerald-400/50',
+  inactive: 'bg-slate-500/30',
+  paused:   'bg-yellow-400/40',
+  churned:  'bg-red-400/30',
+}
+
+const CLIENT_STATUS_DOT: Record<ClientStatus, string> = {
+  active:   'bg-emerald-400',
+  inactive: 'bg-slate-500',
+  paused:   'bg-yellow-400',
+  churned:  'bg-red-400/70',
+}
+
 const PHASES = [
   'Diagnóstico',
   'Recolección de activos',
@@ -104,6 +119,7 @@ const EMPTY_CLIENT_FORM = {
   client_status: 'active' as ClientStatus,
   services:      '',
   notes:         '',
+  image_url:     '',
 }
 
 const EMPTY_PROJECT_FORM = {
@@ -147,6 +163,46 @@ function ServiceTags({ services }: { services: string[] | null }) {
           {s}
         </span>
       ))}
+    </div>
+  )
+}
+
+function ClientAvatar({
+  url, name, size = 'md',
+}: {
+  url:   string | null
+  name:  string
+  size?: 'sm' | 'md' | 'lg' | 'xl'
+}) {
+  const initials = name
+    .split(' ')
+    .filter(Boolean)
+    .map(w => w[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase()
+
+  const dim = size === 'sm'
+    ? 'h-7 w-7 text-[10px]'
+    : size === 'xl'
+      ? 'h-14 w-14 text-base'
+      : size === 'lg'
+        ? 'h-11 w-11 text-sm'
+        : 'h-12 w-12 text-sm'
+
+  if (url) {
+    return (
+      <img
+        src={url}
+        alt={name}
+        className={`${dim} rounded-full object-cover border border-white/[0.10] shrink-0`}
+      />
+    )
+  }
+  return (
+    <div className={`${dim} rounded-full bg-white/[0.06] border border-white/[0.10]
+                     flex items-center justify-center font-semibold text-slate-400 shrink-0`}>
+      {initials}
     </div>
   )
 }
@@ -284,11 +340,11 @@ function ProjectsSection({
     <div className="grid gap-3">
 
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <p className="text-[10px] font-semibold tracking-widests uppercase text-slate-600">Proyectos</p>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-[10px] font-semibold tracking-widest uppercase text-slate-500 min-w-0 truncate">Proyectos</p>
         <button
           onClick={onNew}
-          className="flex items-center gap-1 text-[10px] font-semibold text-slate-500
+          className="shrink-0 flex items-center gap-1 text-[10px] font-semibold text-slate-500
                      hover:text-white transition-colors duration-150"
         >
           <svg width="9" height="9" viewBox="0 0 9 9" fill="none" stroke="currentColor"
@@ -398,14 +454,15 @@ function ProjectsSection({
 
 export default function ClientesPage() {
   // Clients
-  const [clients,     setClients]     = useState<Client[]>([])
-  const [loadingData, setLoadingData] = useState(true)
-  const [fetchError,  setFetchError]  = useState<string | null>(null)
-  const [saveError,   setSaveError]   = useState<string | null>(null)
-  const [selectedId,  setSelectedId]  = useState<string | null>(null)
-  const [showModal,   setShowModal]   = useState(false)
-  const [saving,      setSaving]      = useState(false)
-  const [form,        setForm]        = useState(EMPTY_CLIENT_FORM)
+  const [clients,        setClients]        = useState<Client[]>([])
+  const [loadingData,    setLoadingData]    = useState(true)
+  const [fetchError,     setFetchError]     = useState<string | null>(null)
+  const [saveError,      setSaveError]      = useState<string | null>(null)
+  const [selectedId,     setSelectedId]     = useState<string | null>(null)
+  const [showModal,      setShowModal]      = useState(false)
+  const [editingClient,  setEditingClient]  = useState<Client | null>(null)
+  const [saving,         setSaving]         = useState(false)
+  const [form,           setForm]           = useState(EMPTY_CLIENT_FORM)
 
   // Projects
   const [projects,        setProjects]        = useState<Project[]>([])
@@ -450,7 +507,7 @@ export default function ClientesPage() {
     setFetchError(null)
     const { data, error } = await supabase
       .from('clients')
-      .select('id, created_at, business_name, contact_name, email, phone, country, client_status, services, notes, source_request_id')
+      .select('id, created_at, business_name, contact_name, email, phone, country, client_status, services, notes, image_url, source_request_id')
       .order('created_at', { ascending: false })
     setLoadingData(false)
     if (error) { setFetchError(`Error: ${error.message} (${error.code})`); return }
@@ -524,31 +581,45 @@ export default function ClientesPage() {
     await supabase.from('project_deliverables').delete().eq('id', delivId)
   }
 
-  async function handleCreate(e: React.FormEvent) {
+  async function handleSave(e: React.FormEvent) {
     e.preventDefault()
     setSaving(true)
     setSaveError(null)
     const services = form.services.split(',').map(s => s.trim()).filter(Boolean)
-    const { data, error } = await supabase
-      .from('clients')
-      .insert({
-        business_name: form.business_name,
-        contact_name:  form.contact_name,
-        email:         form.email,
-        phone:         form.phone    || null,
-        country:       form.country  || null,
-        client_status: form.client_status,
-        services:      services.length ? services : null,
-        notes:         form.notes    || null,
-      })
-      .select()
-      .single()
-    setSaving(false)
-    if (error) { showSaveError(`No se pudo crear el cliente: ${error.message}`); return }
-    setClients(cs => [data, ...cs])
+    const payload = {
+      business_name: form.business_name,
+      contact_name:  form.contact_name,
+      email:         form.email,
+      phone:         form.phone      || null,
+      country:       form.country    || null,
+      client_status: form.client_status,
+      services:      services.length ? services : null,
+      notes:         form.notes      || null,
+      image_url:     form.image_url  || null,
+    }
+    if (editingClient) {
+      const { data, error } = await supabase
+        .from('clients').update(payload).eq('id', editingClient.id)
+        .select('id, created_at, business_name, contact_name, email, phone, country, client_status, services, notes, image_url, source_request_id')
+        .single()
+      setSaving(false)
+      if (error) { showSaveError(`No se pudo guardar: ${error.message}`); return }
+      if (data) {
+        setClients(cs => cs.map(c => c.id === editingClient.id ? data : c))
+      }
+    } else {
+      const { data, error } = await supabase
+        .from('clients').insert(payload)
+        .select('id, created_at, business_name, contact_name, email, phone, country, client_status, services, notes, image_url, source_request_id')
+        .single()
+      setSaving(false)
+      if (error) { showSaveError(`No se pudo crear el cliente: ${error.message}`); return }
+      setClients(cs => [data, ...cs])
+      setSelectedId(data.id)
+    }
     setShowModal(false)
+    setEditingClient(null)
     setForm(EMPTY_CLIENT_FORM)
-    setSelectedId(data.id)
   }
 
   async function handleProjectSave(e: React.FormEvent) {
@@ -598,7 +669,29 @@ export default function ClientesPage() {
     errorTimer.current = setTimeout(() => setSaveError(null), 4000)
   }
 
-  function openModal() { setForm(EMPTY_CLIENT_FORM); setSaveError(null); setShowModal(true) }
+  function openModal() {
+    setEditingClient(null)
+    setForm(EMPTY_CLIENT_FORM)
+    setSaveError(null)
+    setShowModal(true)
+  }
+
+  function openEditModal(client: Client) {
+    setEditingClient(client)
+    setForm({
+      business_name: client.business_name,
+      contact_name:  client.contact_name,
+      email:         client.email,
+      phone:         client.phone      ?? '',
+      country:       client.country    ?? '',
+      client_status: client.client_status as ClientStatus,
+      services:      (client.services ?? []).join(', '),
+      notes:         client.notes      ?? '',
+      image_url:     client.image_url  ?? '',
+    })
+    setSaveError(null)
+    setShowModal(true)
+  }
 
   function openNewProject() {
     setEditingProject(null)
@@ -691,96 +784,102 @@ export default function ClientesPage() {
 
         {clients.length > 0 && (
           <>
-            {/* Tabla — desktop */}
-            <div className="hidden md:block rounded-2xl border border-white/[0.07] overflow-hidden">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-white/[0.07] bg-white/[0.02]">
-                    {['Empresa', 'Contacto', 'País', 'Servicios', 'Estado', 'Alta'].map(h => (
-                      <th key={h} className="text-left px-5 py-3 text-xs font-semibold tracking-wide
-                                             text-slate-500 uppercase">
-                        {h}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {clients.map((c, i) => {
-                    const isSelected = selectedId === c.id
-                    return (
-                      <tr
-                        key={c.id}
-                        onClick={() => setSelectedId(prev => prev === c.id ? null : c.id)}
-                        className={`border-b border-white/[0.04] cursor-pointer transition-colors duration-150
-                                    ${isSelected
-                                      ? 'bg-white/[0.06]'
-                                      : i % 2 !== 0
-                                        ? 'bg-white/[0.015] hover:bg-white/[0.04]'
-                                        : 'hover:bg-white/[0.03]'
-                                    }`}
-                      >
-                        <td className="px-5 py-3.5 text-white font-medium">{c.business_name}</td>
-                        <td className="px-5 py-3.5 text-slate-300">{c.contact_name}</td>
-                        <td className="px-5 py-3.5 text-slate-400">{c.country ?? '—'}</td>
-                        <td className="px-5 py-3.5"><ServiceTags services={c.services} /></td>
-                        <td className="px-5 py-3.5" onClick={e => e.stopPropagation()}>
-                          <select
-                            value={c.client_status}
-                            onChange={e => handleStatusChange(c.id, e.target.value)}
-                            className={`border rounded-full text-[11px] font-semibold px-2.5 py-0.5 outline-none
-                                        cursor-pointer transition-all duration-150 appearance-none
-                                        ${CLIENT_STATUS_STYLES[c.client_status as ClientStatus] ?? CLIENT_STATUS_STYLES.inactive}`}
-                          >
-                            {CLIENT_STATUSES.map(s => (
-                              <option key={s} value={s} className="bg-[#0d0d17] text-slate-200">
-                                {CLIENT_STATUS_LABELS[s]}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                        <td className="px-5 py-3.5 text-slate-500 whitespace-nowrap text-xs">
-                          {formatDate(c.created_at)}
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Cards — mobile */}
-            <div className="md:hidden flex flex-col gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
               {clients.map(c => {
                 const isSelected = selectedId === c.id
-                const cls = CLIENT_STATUS_STYLES[c.client_status as ClientStatus] ?? CLIENT_STATUS_STYLES.inactive
+                const status     = c.client_status as ClientStatus
+                const cls        = CLIENT_STATUS_STYLES[status]  ?? CLIENT_STATUS_STYLES.inactive
+                const accent     = CLIENT_STATUS_ACCENT[status]  ?? CLIENT_STATUS_ACCENT.inactive
+                const dot        = CLIENT_STATUS_DOT[status]     ?? CLIENT_STATUS_DOT.inactive
                 return (
                   <div
                     key={c.id}
                     onClick={() => setSelectedId(prev => prev === c.id ? null : c.id)}
-                    className={`rounded-2xl border px-5 py-4 grid gap-3 cursor-pointer transition-colors duration-150
+                    className={`group relative rounded-2xl border cursor-pointer
+                                transition-all duration-150 overflow-hidden flex flex-col
                                 ${isSelected
-                                  ? 'border-white/[0.15] bg-white/[0.06]'
-                                  : 'border-white/[0.07] bg-white/[0.02] hover:border-white/[0.12]'
+                                  ? 'border-white/[0.18] bg-white/[0.055] shadow-[0_0_0_1px_rgba(255,255,255,0.04)]'
+                                  : 'border-white/[0.07] bg-white/[0.02] hover:border-white/[0.12] hover:bg-white/[0.035]'
                                 }`}
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="text-white font-semibold text-sm">{c.business_name}</span>
-                      <span className={`inline-flex items-center px-2 py-0.5 rounded-full
-                                       text-[11px] font-semibold border ${cls}`}>
-                        {CLIENT_STATUS_LABELS[c.client_status as ClientStatus] ?? c.client_status}
-                      </span>
+                    {/* Accent strip — status color */}
+                    <div className={`h-[2.5px] w-full ${accent}`} />
+
+                    {/* Card body */}
+                    <div className="flex-1 px-5 pt-4 pb-4 flex flex-col gap-3.5">
+
+                      {/* Avatar + Nombre + Badge */}
+                      <div className="flex items-start gap-3.5">
+                        <ClientAvatar url={c.image_url} name={c.business_name} size="xl" />
+                        <div className="flex-1 min-w-0 pt-0.5">
+                          <h3 className="text-[13px] font-bold text-white leading-snug line-clamp-2 mb-2">
+                            {c.business_name}
+                          </h3>
+                          <span className={`inline-flex items-center gap-1.5 text-[10px] font-semibold
+                                            tracking-wide uppercase px-2 py-0.5 rounded-full border ${cls}`}>
+                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dot}`} />
+                            {CLIENT_STATUS_LABELS[status]}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Contacto + País */}
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none"
+                               stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
+                               className="shrink-0 text-slate-600">
+                            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                            <circle cx="12" cy="7" r="4" />
+                          </svg>
+                          <span className="text-[12px] text-slate-400 truncate">{c.contact_name}</span>
+                        </div>
+                        {c.country && (
+                          <div className="flex items-center gap-2 min-w-0">
+                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none"
+                                 stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
+                                 className="shrink-0 text-slate-600">
+                              <circle cx="12" cy="12" r="10" />
+                              <line x1="2" y1="12" x2="22" y2="12" />
+                              <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+                            </svg>
+                            <span className="text-[12px] text-slate-500 truncate">{c.country}</span>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Servicios */}
+                      {c.services?.length ? (
+                        <ServiceTags services={c.services} />
+                      ) : (
+                        <span className="text-[10px] text-slate-700 italic">Sin servicios</span>
+                      )}
                     </div>
-                    <p className="text-slate-400 text-xs">{c.contact_name} · {c.email}</p>
-                    {c.services?.length ? <ServiceTags services={c.services} /> : null}
-                    <p className="text-slate-600 text-xs">
-                      {formatDate(c.created_at)} · {c.country ?? 'País no indicado'}
-                    </p>
+
+                    {/* Footer */}
+                    <div className="px-5 py-2.5 border-t border-white/[0.04]
+                                    flex items-center justify-between">
+                      <span className="text-[10px] text-slate-700">{formatDate(c.created_at)}</span>
+                      <button
+                        onClick={e => { e.stopPropagation(); openEditModal(c) }}
+                        aria-label="Editar cliente"
+                        className="opacity-0 group-hover:opacity-100 h-6 w-6 grid place-items-center
+                                   rounded-md text-slate-600 hover:text-slate-300 hover:bg-white/[0.06]
+                                   transition-all duration-150"
+                      >
+                        <svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor"
+                             strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M8 1.5l1.5 1.5L3 9.5H1.5V8L8 1.5z" />
+                        </svg>
+                      </button>
+                    </div>
+
                   </div>
                 )
               })}
             </div>
 
-            <p className="mt-4 text-xs text-slate-600">
+            <p className="mt-4 text-xs text-slate-700">
               {clients.length} cliente{clients.length !== 1 ? 's' : ''} registrado{clients.length !== 1 ? 's' : ''}
             </p>
           </>
@@ -794,24 +893,41 @@ export default function ClientesPage() {
 
           <div className="flex items-center justify-between px-5 py-4 border-b border-white/[0.06]">
             <p className="text-xs font-semibold tracking-widest uppercase text-slate-500">Detalle</p>
-            <button
-              onClick={() => setSelectedId(null)}
-              aria-label="Cerrar detalle"
-              className="grid h-6 w-6 place-items-center rounded-md text-slate-500
-                         hover:text-white hover:bg-white/5 transition-colors duration-150"
-            >
-              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"
-                   strokeWidth="1.8" strokeLinecap="round">
-                <line x1="1" y1="1" x2="11" y2="11" /><line x1="11" y1="1" x2="1" y2="11" />
-              </svg>
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() => openEditModal(selected)}
+                aria-label="Editar cliente"
+                className="grid h-6 w-6 place-items-center rounded-md text-slate-500
+                           hover:text-white hover:bg-white/5 transition-colors duration-150"
+              >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+                  <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+                </svg>
+              </button>
+              <button
+                onClick={() => setSelectedId(null)}
+                aria-label="Cerrar detalle"
+                className="grid h-6 w-6 place-items-center rounded-md text-slate-500
+                           hover:text-white hover:bg-white/5 transition-colors duration-150"
+              >
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"
+                     strokeWidth="1.8" strokeLinecap="round">
+                  <line x1="1" y1="1" x2="11" y2="11" /><line x1="11" y1="1" x2="1" y2="11" />
+                </svg>
+              </button>
+            </div>
           </div>
 
           <div className="flex-1 overflow-y-auto px-5 py-5 flex flex-col gap-5">
 
-            <div>
-              <h2 className="text-base font-bold text-white leading-snug mb-0.5">{selected.business_name}</h2>
-              <p className="text-xs text-slate-500">{formatDate(selected.created_at)}</p>
+            <div className="flex items-center gap-3">
+              <ClientAvatar url={selected.image_url} name={selected.business_name} size="md" />
+              <div className="min-w-0">
+                <h2 className="text-base font-bold text-white leading-snug mb-0.5 truncate">{selected.business_name}</h2>
+                <p className="text-xs text-slate-500">{formatDate(selected.created_at)}</p>
+              </div>
             </div>
 
             <div className="grid gap-1.5">
@@ -900,22 +1016,38 @@ export default function ClientesPage() {
             <div className="flex items-center justify-between px-5 py-4 border-b border-white/[0.06]
                             sticky top-0 bg-[#0d0d17]">
               <p className="text-xs font-semibold tracking-widest uppercase text-slate-500">Detalle</p>
-              <button
-                onClick={() => setSelectedId(null)}
-                className="grid h-6 w-6 place-items-center rounded-md text-slate-500 hover:text-white hover:bg-white/5"
-              >
-                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"
-                     strokeWidth="1.8" strokeLinecap="round">
-                  <line x1="1" y1="1" x2="11" y2="11" /><line x1="11" y1="1" x2="1" y2="11" />
-                </svg>
-              </button>
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() => openEditModal(selected)}
+                  aria-label="Editar cliente"
+                  className="grid h-6 w-6 place-items-center rounded-md text-slate-500 hover:text-white hover:bg-white/5"
+                >
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                       strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+                    <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+                  </svg>
+                </button>
+                <button
+                  onClick={() => setSelectedId(null)}
+                  className="grid h-6 w-6 place-items-center rounded-md text-slate-500 hover:text-white hover:bg-white/5"
+                >
+                  <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor"
+                       strokeWidth="1.8" strokeLinecap="round">
+                    <line x1="1" y1="1" x2="11" y2="11" /><line x1="11" y1="1" x2="1" y2="11" />
+                  </svg>
+                </button>
+              </div>
             </div>
 
             <div className="px-5 py-5 flex flex-col gap-5">
 
-              <div>
-                <h2 className="text-base font-bold text-white mb-0.5">{selected.business_name}</h2>
-                <p className="text-xs text-slate-500">{formatDate(selected.created_at)}</p>
+              <div className="flex items-center gap-3">
+                <ClientAvatar url={selected.image_url} name={selected.business_name} size="md" />
+                <div className="min-w-0">
+                  <h2 className="text-base font-bold text-white mb-0.5 truncate">{selected.business_name}</h2>
+                  <p className="text-xs text-slate-500">{formatDate(selected.created_at)}</p>
+                </div>
               </div>
 
               <div className="grid gap-1.5">
@@ -996,8 +1128,10 @@ export default function ClientesPage() {
             <div className="flex items-center justify-between px-6 py-5 border-b border-white/[0.06]
                             sticky top-0 bg-[#0d0d17]">
               <div>
-                <p className="text-[10px] font-semibold tracking-widest uppercase text-slate-600">Clientes</p>
-                <h2 className="text-base font-bold text-white mt-0.5">Nuevo cliente</h2>
+                <p className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">Clientes</p>
+                <h2 className="text-base font-bold text-white mt-0.5">
+                  {editingClient ? 'Editar cliente' : 'Nuevo cliente'}
+                </h2>
               </div>
               <button
                 onClick={() => setShowModal(false)}
@@ -1011,7 +1145,7 @@ export default function ClientesPage() {
               </button>
             </div>
 
-            <form onSubmit={handleCreate} className="px-6 py-6 grid grid-cols-2 gap-x-5 gap-y-5">
+            <form onSubmit={handleSave} className="px-6 py-6 grid grid-cols-2 gap-x-5 gap-y-5">
 
               <div className="col-span-2 md:col-span-1 grid gap-1.5">
                 <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
@@ -1071,6 +1205,24 @@ export default function ClientesPage() {
                 </select>
               </div>
 
+              {/* Logo / imagen */}
+              <div className="col-span-2 grid gap-1.5">
+                <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
+                  Logo / imagen <span className="text-slate-600 normal-case font-normal">(URL)</span>
+                </label>
+                <div className="flex items-center gap-3">
+                  <ClientAvatar url={form.image_url || null} name={form.business_name || '?'} size="md" />
+                  <input
+                    type="url"
+                    placeholder="https://ejemplo.com/logo.png"
+                    {...field('image_url')}
+                    className="flex-1 rounded-xl border border-white/[0.08] bg-white/[0.03]
+                               px-3.5 py-2.5 text-sm text-white placeholder-slate-600
+                               outline-none focus:border-slate-500 transition-colors duration-150"
+                  />
+                </div>
+              </div>
+
               <div className="col-span-2 grid gap-1.5">
                 <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
                   Servicios <span className="text-slate-600 normal-case font-normal">(separados por coma)</span>
@@ -1106,7 +1258,7 @@ export default function ClientesPage() {
                              bg-white/[0.08] border border-white/[0.12]
                              hover:bg-white/[0.13] hover:border-white/[0.20]
                              disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150">
-                  {saving ? 'Guardando...' : 'Crear cliente'}
+                  {saving ? 'Guardando...' : editingClient ? 'Guardar cambios' : 'Crear cliente'}
                 </button>
               </div>
 
