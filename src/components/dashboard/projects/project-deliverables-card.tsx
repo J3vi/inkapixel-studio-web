@@ -119,7 +119,10 @@ export default function ProjectDeliverablesCard({ projectId, initialDeliverables
     await supabase.from('project_deliverables').delete().eq('id', id)
   }
 
-  const completados = items.filter(d => d.done).length
+  const [showDone, setShowDone] = useState(false)
+
+  const pendingItems = items.filter(d => !d.done)
+  const doneItems    = items.filter(d => d.done)
 
   return (
     <div className="rounded-2xl border border-white/[0.09] bg-white/[0.03] px-5 py-5 grid gap-3">
@@ -131,19 +134,21 @@ export default function ProjectDeliverablesCard({ projectId, initialDeliverables
         </p>
         {items.length > 0 && (
           <span className="text-[10px] text-slate-500 tabular-nums">
-            {completados}/{items.length}
+            {doneItems.length}/{items.length}
           </span>
         )}
       </div>
 
-      {/* Lista */}
+      {/* Lista pendientes */}
       {items.length === 0 && (
         <p className="text-sm text-slate-500">Sin entregables registrados.</p>
       )}
-
-      {items.length > 0 && (
+      {pendingItems.length === 0 && doneItems.length > 0 && (
+        <p className="text-xs text-slate-500 italic">Todo completado.</p>
+      )}
+      {pendingItems.length > 0 && (
         <div className="grid gap-1">
-          {items.map((item, index) => (
+          {pendingItems.map(item => (
             <div key={item.id} className="group">
 
               {editingId === item.id ? (
@@ -163,7 +168,6 @@ export default function ProjectDeliverablesCard({ projectId, initialDeliverables
                                px-2.5 py-1 text-sm text-white placeholder:text-slate-500
                                outline-none focus:border-slate-400 transition-colors"
                   />
-                  {/* Guardar */}
                   <button
                     onClick={() => handleSaveEdit(item)}
                     aria-label="Guardar edición"
@@ -174,7 +178,6 @@ export default function ProjectDeliverablesCard({ projectId, initialDeliverables
                       <polyline points="20 6 9 17 4 12" />
                     </svg>
                   </button>
-                  {/* Cancelar */}
                   <button
                     onClick={handleCancelEdit}
                     aria-label="Cancelar edición"
@@ -192,71 +195,15 @@ export default function ProjectDeliverablesCard({ projectId, initialDeliverables
 
                 /* ── Modo lectura ── */
                 <div className="flex items-start gap-2.5 py-1">
-
-                  {/* Checkbox */}
                   <button
                     onClick={() => handleToggle(item)}
-                    className={`shrink-0 mt-0.5 h-4 w-4 rounded border flex items-center justify-center transition-colors
-                                ${item.done
-                                  ? 'bg-violet-500/25 border-violet-500/40'
-                                  : 'border-white/20 hover:border-white/35'
-                                }`}
-                  >
-                    {item.done && (
-                      <svg width="9" height="9" viewBox="0 0 9 9" fill="none" stroke="currentColor"
-                           strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"
-                           className="text-violet-300">
-                        <polyline points="1.5 4.5 3.5 6.5 7.5 2.5" />
-                      </svg>
-                    )}
-                  </button>
-
-                  {/* Label */}
-                  <span className={`flex-1 min-w-0 text-sm line-clamp-2 break-words
-                                    ${item.done ? 'line-through text-slate-600' : 'text-slate-200'}`}>
+                    className="shrink-0 mt-0.5 h-4 w-4 rounded border border-white/20
+                               hover:border-white/35 flex items-center justify-center transition-colors"
+                  />
+                  <span className="flex-1 min-w-0 text-sm text-slate-200 line-clamp-2 break-words">
                     {item.label}
                   </span>
-
-                  {/* Badge */}
-                  <span className={`shrink-0 text-[9px] font-semibold tracking-wide uppercase
-                                    px-2 py-0.5 rounded-full border
-                                    ${item.done
-                                      ? 'text-violet-400 bg-violet-400/10 border-violet-400/20'
-                                      : 'text-slate-500 bg-transparent border-white/[0.1]'
-                                    }`}>
-                    {item.done ? 'Completado' : 'Pendiente'}
-                  </span>
-
-                  {/* Acciones — aparecen al hover */}
                   <div className="shrink-0 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-
-                    {/* Subir */}
-                    <button
-                      onClick={() => handleMove(index, 'up')}
-                      disabled={index === 0}
-                      aria-label="Mover arriba"
-                      className="text-slate-500 hover:text-slate-300 disabled:opacity-20 disabled:cursor-not-allowed transition-colors"
-                    >
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                           strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                        <polyline points="18 15 12 9 6 15" />
-                      </svg>
-                    </button>
-
-                    {/* Bajar */}
-                    <button
-                      onClick={() => handleMove(index, 'down')}
-                      disabled={index === items.length - 1}
-                      aria-label="Mover abajo"
-                      className="text-slate-500 hover:text-slate-300 disabled:opacity-20 disabled:cursor-not-allowed transition-colors"
-                    >
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                           strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                        <polyline points="6 9 12 15 18 9" />
-                      </svg>
-                    </button>
-
-                    {/* Editar */}
                     <button
                       onClick={() => handleStartEdit(item)}
                       aria-label="Editar entregable"
@@ -268,8 +215,6 @@ export default function ProjectDeliverablesCard({ projectId, initialDeliverables
                         <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
                       </svg>
                     </button>
-
-                    {/* Eliminar */}
                     <button
                       onClick={() => handleDelete(item.id)}
                       aria-label="Eliminar entregable"
@@ -281,14 +226,66 @@ export default function ProjectDeliverablesCard({ projectId, initialDeliverables
                         <line x1="6" y1="6" x2="18" y2="18" />
                       </svg>
                     </button>
-
                   </div>
-
                 </div>
               )}
 
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Historial completados */}
+      {doneItems.length > 0 && (
+        <div className="border-t border-white/[0.07] pt-2">
+          <button
+            onClick={() => setShowDone(v => !v)}
+            className="flex items-center gap-1.5 text-[10px] font-semibold tracking-wide
+                       text-slate-500 hover:text-slate-300 transition-colors"
+          >
+            <svg
+              width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
+              className={`transition-transform duration-150 ${showDone ? 'rotate-90' : ''}`}
+            >
+              <polyline points="9 18 15 12 9 6" />
+            </svg>
+            Completados ({doneItems.length})
+          </button>
+          {showDone && (
+            <div className="grid gap-1 mt-2">
+              {doneItems.map(item => (
+                <div key={item.id} className="group flex items-center gap-2.5 py-1">
+                  <button
+                    onClick={() => handleToggle(item)}
+                    className="shrink-0 h-4 w-4 rounded border bg-violet-500/25 border-violet-500/40
+                               flex items-center justify-center transition-colors hover:bg-violet-500/10"
+                  >
+                    <svg width="9" height="9" viewBox="0 0 9 9" fill="none" stroke="currentColor"
+                         strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"
+                         className="text-violet-300">
+                      <polyline points="1.5 4.5 3.5 6.5 7.5 2.5" />
+                    </svg>
+                  </button>
+                  <span className="flex-1 min-w-0 text-sm line-through text-slate-600 line-clamp-2 break-words">
+                    {item.label}
+                  </span>
+                  <button
+                    onClick={() => handleDelete(item.id)}
+                    aria-label="Eliminar entregable"
+                    className="shrink-0 opacity-0 group-hover:opacity-100 transition-opacity
+                               text-slate-600 hover:text-red-400"
+                  >
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                      <line x1="18" y1="6" x2="6" y2="18" />
+                      <line x1="6" y1="6" x2="18" y2="18" />
+                    </svg>
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

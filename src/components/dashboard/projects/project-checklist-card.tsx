@@ -28,6 +28,7 @@ export default function ProjectChecklistCard({ projectId, initialItems }: Props)
   const [adding,    setAdding]    = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editDraft, setEditDraft] = useState('')
+  const [showDone,  setShowDone]  = useState(false)
 
   // ── Add ──────────────────────────────────────────────────────────────────
 
@@ -119,7 +120,8 @@ export default function ProjectChecklistCard({ projectId, initialItems }: Props)
     await supabase.from('project_checklist_items').delete().eq('id', id)
   }
 
-  const completadas = items.filter(i => i.is_completed).length
+  const pending = items.filter(i => !i.is_completed)
+  const done    = items.filter(i =>  i.is_completed)
 
   return (
     <div className="rounded-2xl border border-white/[0.09] bg-white/[0.03] px-5 py-5 grid gap-3">
@@ -131,19 +133,22 @@ export default function ProjectChecklistCard({ projectId, initialItems }: Props)
         </p>
         {items.length > 0 && (
           <span className="text-[10px] text-slate-500 tabular-nums">
-            {completadas}/{items.length}
+            {done.length}/{items.length}
           </span>
         )}
       </div>
 
-      {/* Lista */}
-      {items.length === 0 && (
+      {/* Lista pendientes */}
+      {pending.length === 0 && done.length === 0 && (
         <p className="text-sm text-slate-500">Sin tareas registradas.</p>
       )}
 
-      {items.length > 0 && (
+      {pending.length > 0 && (
         <div className="grid gap-1">
-          {items.map((item, index) => (
+          {pending.map((item) => {
+            const index = items.findIndex(i => i.id === item.id)
+            const pi    = pending.indexOf(item)
+            return (
             <div key={item.id} className="group">
 
               {editingId === item.id ? (
@@ -196,35 +201,13 @@ export default function ProjectChecklistCard({ projectId, initialItems }: Props)
                   {/* Checkbox */}
                   <button
                     onClick={() => handleToggle(item)}
-                    className={`shrink-0 mt-0.5 h-4 w-4 rounded border flex items-center justify-center transition-colors
-                                ${item.is_completed
-                                  ? 'bg-emerald-500/20 border-emerald-500/40'
-                                  : 'border-white/20 hover:border-white/35'
-                                }`}
-                  >
-                    {item.is_completed && (
-                      <svg width="9" height="9" viewBox="0 0 9 9" fill="none" stroke="currentColor"
-                           strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"
-                           className="text-emerald-400">
-                        <polyline points="1.5 4.5 3.5 6.5 7.5 2.5" />
-                      </svg>
-                    )}
-                  </button>
+                    className="shrink-0 mt-0.5 h-4 w-4 rounded border border-white/20 hover:border-white/35
+                               flex items-center justify-center transition-colors"
+                  />
 
                   {/* Título */}
-                  <span className={`flex-1 min-w-0 text-sm line-clamp-2 break-words
-                                    ${item.is_completed ? 'line-through text-slate-600' : 'text-slate-200'}`}>
+                  <span className="flex-1 min-w-0 text-sm line-clamp-2 break-words text-slate-200">
                     {item.title}
-                  </span>
-
-                  {/* Badge */}
-                  <span className={`shrink-0 text-[9px] font-semibold tracking-wide uppercase
-                                    px-2 py-0.5 rounded-full border
-                                    ${item.is_completed
-                                      ? 'text-emerald-400 bg-emerald-400/10 border-emerald-400/20'
-                                      : 'text-slate-500 bg-transparent border-white/[0.1]'
-                                    }`}>
-                    {item.is_completed ? 'Hecho' : 'Pendiente'}
                   </span>
 
                   {/* Acciones — aparecen al hover */}
@@ -233,7 +216,7 @@ export default function ProjectChecklistCard({ projectId, initialItems }: Props)
                     {/* Subir */}
                     <button
                       onClick={() => handleMove(index, 'up')}
-                      disabled={index === 0}
+                      disabled={pi === 0}
                       aria-label="Mover arriba"
                       className="text-slate-500 hover:text-slate-300 disabled:opacity-20 disabled:cursor-not-allowed transition-colors"
                     >
@@ -246,7 +229,7 @@ export default function ProjectChecklistCard({ projectId, initialItems }: Props)
                     {/* Bajar */}
                     <button
                       onClick={() => handleMove(index, 'down')}
-                      disabled={index === items.length - 1}
+                      disabled={pi === pending.length - 1}
                       aria-label="Mover abajo"
                       className="text-slate-500 hover:text-slate-300 disabled:opacity-20 disabled:cursor-not-allowed transition-colors"
                     >
@@ -288,7 +271,8 @@ export default function ProjectChecklistCard({ projectId, initialItems }: Props)
               )}
 
             </div>
-          ))}
+            )
+          })}
         </div>
       )}
 
@@ -317,6 +301,71 @@ export default function ProjectChecklistCard({ projectId, initialItems }: Props)
           Agregar
         </button>
       </div>
+
+      {/* Historial de completadas */}
+      {done.length > 0 && (
+        <div className="border-t border-white/[0.05] pt-2 grid gap-2">
+
+          <button
+            onClick={() => setShowDone(s => !s)}
+            className="flex items-center gap-1.5 text-[10px] font-semibold tracking-widest uppercase
+                       text-slate-600 hover:text-slate-400 transition-colors w-fit"
+          >
+            <svg
+              width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
+              className={`transition-transform duration-150 ${showDone ? '' : '-rotate-90'}`}
+            >
+              <polyline points="6 9 12 15 18 9" />
+            </svg>
+            Completadas ({done.length})
+          </button>
+
+          {showDone && (
+            <div className="grid gap-0.5">
+              {done.map(item => (
+                <div key={item.id} className="group flex items-start gap-2.5 py-0.5">
+
+                  {/* Desmarcar */}
+                  <button
+                    onClick={() => handleToggle(item)}
+                    aria-label="Desmarcar tarea"
+                    className="shrink-0 mt-0.5 h-4 w-4 rounded border flex items-center justify-center
+                               bg-emerald-500/10 border-emerald-500/25 hover:bg-emerald-500/20 transition-colors"
+                  >
+                    <svg width="9" height="9" viewBox="0 0 9 9" fill="none" stroke="currentColor"
+                         strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"
+                         className="text-emerald-400/50">
+                      <polyline points="1.5 4.5 3.5 6.5 7.5 2.5" />
+                    </svg>
+                  </button>
+
+                  {/* Título */}
+                  <span className="flex-1 min-w-0 text-sm line-clamp-2 break-words line-through text-slate-600">
+                    {item.title}
+                  </span>
+
+                  {/* Eliminar */}
+                  <button
+                    onClick={() => handleDelete(item.id)}
+                    aria-label="Eliminar tarea"
+                    className="shrink-0 opacity-0 group-hover:opacity-100 text-slate-600
+                               hover:text-red-400 transition-colors"
+                  >
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                      <line x1="18" y1="6" x2="6" y2="18" />
+                      <line x1="6" y1="6" x2="18" y2="18" />
+                    </svg>
+                  </button>
+
+                </div>
+              ))}
+            </div>
+          )}
+
+        </div>
+      )}
 
     </div>
   )

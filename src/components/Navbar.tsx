@@ -5,7 +5,9 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { usePathname } from 'next/navigation'
 import { Manrope } from 'next/font/google'
+import { supabase } from '@/lib/supabase'
 import LoginModal from '@/components/LoginModal'
+import type { Session } from '@supabase/supabase-js'
 
 const manrope = Manrope({
   subsets: ['latin'],
@@ -25,8 +27,36 @@ export default function Navbar() {
   const [menuOpen, setMenuOpen]   = useState(false)
   const [dropOpen, setDropOpen]   = useState(false)
   const [loginOpen, setLoginOpen] = useState(false)
+  const [session, setSession]     = useState<Session | null>(null)
   const pathname = usePathname()
   const dropRef  = useRef<HTMLDivElement>(null)
+
+  // Auth session management
+  useEffect(() => {
+    // Get initial session
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setSession(session)
+    })
+
+    // Listen for auth changes
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setSession(session)
+      // Close menus on logout
+      if (!session) {
+        setDropOpen(false)
+        setMenuOpen(false)
+      }
+    })
+
+    return () => subscription.unsubscribe()
+  }, [])
+
+  const handleSignOut = async () => {
+    await supabase.auth.signOut()
+    setDropOpen(false)
+  }
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -48,7 +78,7 @@ export default function Navbar() {
             <Link href="/" className="flex items-center gap-2.5 hover:opacity-80 transition-opacity">
               <Image
                 src="/brand/logo-inkapixel.svg"
-                alt="InkaPixel Studio"
+alt="Volkra Studio"
                 width={28}
                 height={28}
                 priority
@@ -58,7 +88,7 @@ export default function Navbar() {
                 className={`${manrope.className} text-[15px] tracking-tight text-white leading-none`}
                 style={{ fontWeight: 700 }}
               >
-                InkaPixel<span className="text-slate-400 font-semibold"> Studio</span>
+Volkra<span className="text-slate-400 font-semibold"> Studio</span>
               </span>
             </Link>
 
@@ -90,7 +120,7 @@ export default function Navbar() {
                            border border-white/10 bg-white/5 hover:bg-white/10 hover:border-white/20
                            px-4 py-1.5 rounded-lg transition-colors duration-200"
               >
-                Acceso
+                {session ? 'Portal' : 'Acceso'}
                 <svg
                   width="12" height="12" viewBox="0 0 12 12" fill="none"
                   stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"
@@ -103,29 +133,59 @@ export default function Navbar() {
 
               {dropOpen && (
                 <div className="absolute right-0 top-full mt-2 w-52 rounded-xl border border-white/10 bg-[#0f0f1a] shadow-xl shadow-black/40 overflow-hidden z-50">
-                  <button
-                    onClick={() => { setDropOpen(false); setLoginOpen(true) }}
-                    className="flex w-full items-center gap-2 px-4 py-3 text-sm text-slate-300 hover:text-white hover:bg-white/5 transition-colors duration-150"
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
-                      <polyline points="10 17 15 12 10 7" />
-                      <line x1="15" y1="12" x2="3" y2="12" />
-                    </svg>
-                    Ingresar
-                  </button>
-                  <div className="h-px bg-white/[0.06] mx-3" />
-                  <Link
-                    href="/registro"
-                    onClick={() => setDropOpen(false)}
-                    className="flex items-center gap-2 px-4 py-3 text-sm text-slate-300 hover:text-white hover:bg-white/5 transition-colors duration-150"
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <circle cx="11" cy="11" r="8" />
-                      <line x1="21" y1="21" x2="16.65" y2="16.65" />
-                    </svg>
-                    Solicitar diagnóstico
-                  </Link>
+                  {!session ? (
+                    <>
+                      <button
+                        onClick={() => { setDropOpen(false); setLoginOpen(true) }}
+                        className="flex w-full items-center gap-2 px-4 py-3 text-sm text-slate-300 hover:text-white hover:bg-white/5 transition-colors duration-150"
+                      >
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+                          <polyline points="10 17 15 12 10 7" />
+                          <line x1="15" y1="12" x2="3" y2="12" />
+                        </svg>
+                        Ingresar
+                      </button>
+                      <div className="h-px bg-white/[0.06] mx-3" />
+                      <Link
+                        href="/registro"
+                        onClick={() => setDropOpen(false)}
+                        className="flex items-center gap-2 px-4 py-3 text-sm text-slate-300 hover:text-white hover:bg-white/5 transition-colors duration-150"
+                      >
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <circle cx="11" cy="11" r="8" />
+                          <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                        </svg>
+                        Solicitar diagnóstico
+                      </Link>
+                    </>
+                  ) : (
+                    <>
+                      <Link
+                        href="/portal"
+                        onClick={() => setDropOpen(false)}
+                        className="flex w-full items-center gap-2 px-4 py-3 text-sm text-slate-300 hover:text-white hover:bg-white/5 transition-colors duration-150"
+                      >
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                          <polyline points="9 22 9 12 15 12 15 22" />
+                        </svg>
+                        Ir al portal
+                      </Link>
+                      <div className="h-px bg-white/[0.06] mx-3" />
+                      <button
+                        onClick={handleSignOut}
+                        className="flex w-full items-center gap-2 px-4 py-3 text-sm text-slate-300 hover:text-white hover:bg-white/5 transition-colors duration-150"
+                      >
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+                          <polyline points="10 17 15 12 10 7" />
+                          <line x1="15" y1="12" x2="3" y2="12" />
+                        </svg>
+                        Cerrar sesión
+                      </button>
+                    </>
+                  )}
                 </div>
               )}
             </div>
@@ -167,12 +227,24 @@ export default function Navbar() {
               )
             })}
             <div className="h-px bg-white/[0.06]" />
-            <button
-              onClick={() => { setMenuOpen(false); setLoginOpen(true) }}
-              className="text-sm text-left text-slate-300 hover:text-white transition-colors duration-200"
-            >
-              Ingresar
-            </button>
+            {session ? (
+              <Link
+                href="/portal"
+                onClick={() => setMenuOpen(false)}
+                className="text-sm font-medium text-white text-center
+                           border border-white/10 bg-white/5 hover:bg-white/10 hover:border-white/20
+                           px-4 py-2.5 rounded-lg transition-colors duration-200"
+              >
+                Ir al portal
+              </Link>
+            ) : (
+              <button
+                onClick={() => { setMenuOpen(false); setLoginOpen(true) }}
+                className="text-sm text-left text-slate-300 hover:text-white transition-colors duration-200"
+              >
+                Ingresar
+              </button>
+            )}
             <Link
               href="/registro"
               onClick={() => setMenuOpen(false)}
@@ -190,3 +262,4 @@ export default function Navbar() {
     </>
   )
 }
+

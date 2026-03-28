@@ -15,8 +15,9 @@ export type NextStep = {
 }
 
 type Props = {
-  projectId:    string
-  initialItems: NextStep[]
+  projectId:      string
+  initialItems:   NextStep[]
+  restrictedMode?: boolean
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -36,12 +37,17 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export default function ProjectNextStepsCard({ projectId, initialItems }: Props) {
+export default function ProjectNextStepsCard({ projectId, initialItems, restrictedMode = false }: Props) {
   const [items,    setItems]    = useState<NextStep[]>(initialItems)
   const [expanded, setExpanded] = useState(false)
   const [newTitle, setNewTitle] = useState('')
   const [adding,   setAdding]   = useState(false)
   const [completing, setCompleting] = useState(false)
+
+  const [editingId,  setEditingId]  = useState<string | null>(null)
+  const [editTitle,  setEditTitle]  = useState('')
+  const [savingEdit, setSavingEdit] = useState(false)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
 
   // ── Derived ──────────────────────────────────────────────────────────────
 
@@ -66,7 +72,7 @@ export default function ProjectNextStepsCard({ projectId, initialItems }: Props)
     const now = new Date().toISOString()
     const promotedId = nextStep?.id ?? null
 
-    const ops: Promise<unknown>[] = [
+    const ops = [
       supabase
         .from('project_next_steps')
         .update({ status: 'completed', completed_at: now })
@@ -151,6 +157,51 @@ export default function ProjectNextStepsCard({ projectId, initialItems }: Props)
     ])
   }
 
+  // ── Edit step title ───────────────────────────────────────────────────────
+
+  function handleEditStart(item: NextStep) {
+    setEditingId(item.id)
+    setEditTitle(item.title)
+  }
+  function handleEditCancel() {
+    setEditingId(null)
+    setEditTitle('')
+  }
+  async function handleEditSave(itemId: string) {
+    const title = editTitle.trim()
+    if (!title || savingEdit) return
+    setSavingEdit(true)
+    await supabase.from('project_next_steps').update({ title }).eq('id', itemId)
+    setItems(prev => prev.map(i => i.id === itemId ? { ...i, title } : i))
+    setSavingEdit(false)
+    setEditingId(null)
+    setEditTitle('')
+  }
+
+  // ── Delete step ───────────────────────────────────────────────────────────
+
+  async function handleDelete(item: NextStep) {
+    if (deletingId) return
+    setDeletingId(item.id)
+    const ops: Promise<unknown>[] = [
+      supabase.from('project_next_steps').delete().eq('id', item.id) as unknown as Promise<unknown>,
+    ]
+    if (item.status === 'active' && nextStep) {
+      ops.push(
+        supabase.from('project_next_steps').update({ status: 'active' }).eq('id', nextStep.id) as unknown as Promise<unknown>
+      )
+    }
+    await Promise.all(ops)
+    setItems(prev => {
+      const remaining = prev.filter(i => i.id !== item.id)
+      if (item.status === 'active' && nextStep) {
+        return remaining.map(i => i.id === nextStep.id ? { ...i, status: 'active' as const } : i)
+      }
+      return remaining
+    })
+    setDeletingId(null)
+  }
+
   // ── Render ────────────────────────────────────────────────────────────────
 
   return (
@@ -166,29 +217,73 @@ export default function ProjectNextStepsCard({ projectId, initialItems }: Props)
         </p>
 
         {active ? (
-          <div className="flex items-start gap-3">
-            <span className="shrink-0 mt-[3px] h-2 w-2 rounded-full bg-sky-400/70" />
-            <span className="flex-1 min-w-0 text-sm text-slate-200 leading-snug break-words">
-              {active.title}
-            </span>
-            <button
-              onClick={handleComplete}
-              disabled={completing}
-              title="Marcar como completado y promover el siguiente paso"
-              className={`shrink-0 flex items-center gap-1.5 text-[11px] font-semibold
-                          px-2.5 py-1 rounded-lg border transition-colors duration-150
-                          ${completing
-                            ? 'bg-white/[0.04] text-slate-600 border-white/[0.06] cursor-not-allowed'
-                            : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20 hover:bg-emerald-500/20'
-                          }`}
-            >
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                   strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                <polyline points="20 6 9 17 4 12" />
-              </svg>
-              {completing ? 'Guardando…' : 'Completar'}
-            </button>
-          </div>
+          editingId === active.id ? (
+            <div className="flex items-center gap-2">
+              <span className="shrink-0 h-2 w-2 rounded-full bg-sky-400/70" />
+              <input
+                autoFocus
+                value={editTitle}
+                onChange={e => setEditTitle(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter') handleEditSave(active.id); if (e.key === 'Escape') handleEditCancel() }}
+                className="flex-1 min-w-0 rounded-lg border border-white/[0.15] bg-white/[0.06]
+                           px-2.5 py-1 text-sm text-white outline-none focus:border-slate-400 transition-colors"
+              />
+              <button onClick={() => handleEditSave(active.id)} disabled={savingEdit || !editTitle.trim()}
+                className="shrink-0 text-xs font-semibold px-2.5 py-1 rounded-lg border border-white/10
+                           bg-white/[0.06] text-slate-200 hover:bg-white/[0.12] disabled:opacity-40 transition-colors">
+                {savingEdit ? '…' : 'Guardar'}
+              </button>
+              <button onClick={handleEditCancel}
+                className="shrink-0 text-xs text-slate-500 hover:text-slate-300 transition-colors px-1">
+                Cancelar
+              </button>
+            </div>
+          ) : (
+            <div className="group flex items-start gap-3">
+              <span className="shrink-0 mt-[3px] h-2 w-2 rounded-full bg-sky-400/70" />
+              <span className="flex-1 min-w-0 text-sm text-slate-200 leading-snug break-words">
+                {active.title}
+              </span>
+              {!restrictedMode && (
+                <>
+                  <div className="shrink-0 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <button onClick={() => handleEditStart(active)} aria-label="Editar"
+                      className="text-slate-500 hover:text-slate-300 transition-colors p-0.5">
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                           strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+                        <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+                      </svg>
+                    </button>
+                    <button onClick={() => handleDelete(active)} disabled={!!deletingId} aria-label="Eliminar"
+                      className="text-slate-500 hover:text-red-400 disabled:opacity-40 transition-colors p-0.5">
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                           strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                        <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
+                      </svg>
+                    </button>
+                  </div>
+                  <button
+                    onClick={handleComplete}
+                    disabled={completing}
+                    title="Marcar como completado y promover el siguiente paso"
+                    className={`shrink-0 flex items-center gap-1.5 text-[11px] font-semibold
+                                px-2.5 py-1 rounded-lg border transition-colors duration-150
+                                ${completing
+                                  ? 'bg-white/[0.04] text-slate-600 border-white/[0.06] cursor-not-allowed'
+                                  : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20 hover:bg-emerald-500/20'
+                                }`}
+                  >
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                    {completing ? 'Guardando…' : 'Completar'}
+                  </button>
+                </>
+              )}
+            </div>
+          )
         ) : (
           <p className="text-sm text-slate-500 pl-3.5">Sin paso activo.</p>
         )}
@@ -201,12 +296,54 @@ export default function ProjectNextStepsCard({ projectId, initialItems }: Props)
         </p>
 
         {nextStep ? (
-          <div className="flex items-start gap-3">
-            <span className="shrink-0 mt-[3px] h-2 w-2 rounded-full bg-white/20" />
-            <span className="flex-1 min-w-0 text-sm text-slate-400 leading-snug break-words">
-              {nextStep.title}
-            </span>
-          </div>
+          editingId === nextStep.id ? (
+            <div className="flex items-center gap-2">
+              <span className="shrink-0 h-2 w-2 rounded-full bg-white/20" />
+              <input
+                autoFocus
+                value={editTitle}
+                onChange={e => setEditTitle(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter') handleEditSave(nextStep.id); if (e.key === 'Escape') handleEditCancel() }}
+                className="flex-1 min-w-0 rounded-lg border border-white/[0.15] bg-white/[0.06]
+                           px-2.5 py-1 text-sm text-white outline-none focus:border-slate-400 transition-colors"
+              />
+              <button onClick={() => handleEditSave(nextStep.id)} disabled={savingEdit || !editTitle.trim()}
+                className="shrink-0 text-xs font-semibold px-2.5 py-1 rounded-lg border border-white/10
+                           bg-white/[0.06] text-slate-200 hover:bg-white/[0.12] disabled:opacity-40 transition-colors">
+                {savingEdit ? '…' : 'Guardar'}
+              </button>
+              <button onClick={handleEditCancel}
+                className="shrink-0 text-xs text-slate-500 hover:text-slate-300 transition-colors px-1">
+                Cancelar
+              </button>
+            </div>
+          ) : (
+            <div className="group flex items-start gap-3">
+              <span className="shrink-0 mt-[3px] h-2 w-2 rounded-full bg-white/20" />
+              <span className="flex-1 min-w-0 text-sm text-slate-400 leading-snug break-words">
+                {nextStep.title}
+              </span>
+              {!restrictedMode && (
+                <div className="shrink-0 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <button onClick={() => handleEditStart(nextStep)} aria-label="Editar"
+                    className="text-slate-500 hover:text-slate-300 transition-colors p-0.5">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+                      <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+                    </svg>
+                  </button>
+                  <button onClick={() => handleDelete(nextStep)} disabled={!!deletingId} aria-label="Eliminar"
+                    className="text-slate-500 hover:text-red-400 disabled:opacity-40 transition-colors p-0.5">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                      <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
+                    </svg>
+                  </button>
+                </div>
+              )}
+            </div>
+          )
         ) : (
           <p className="text-sm text-slate-500 pl-3.5">Cola vacía.</p>
         )}
@@ -244,36 +381,76 @@ export default function ProjectNextStepsCard({ projectId, initialItems }: Props)
                 {futureQueue.map((item, idx) => (
                   <div key={item.id} className="group flex items-start gap-2.5 py-0.5">
                     <span className="shrink-0 mt-[5px] h-1.5 w-1.5 rounded-full bg-white/15" />
-                    <span className="flex-1 min-w-0 text-sm text-slate-500 leading-snug break-words">
-                      {item.title}
-                    </span>
-                    {/* Reorder buttons */}
-                    <div className="shrink-0 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button
-                        onClick={() => handleMove(item, 'up')}
-                        disabled={idx === 0}
-                        aria-label="Mover arriba"
-                        className="text-slate-500 hover:text-slate-300 disabled:opacity-20
-                                   disabled:cursor-not-allowed transition-colors p-0.5"
-                      >
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                             strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                          <polyline points="18 15 12 9 6 15" />
-                        </svg>
-                      </button>
-                      <button
-                        onClick={() => handleMove(item, 'down')}
-                        disabled={idx === futureQueue.length - 1}
-                        aria-label="Mover abajo"
-                        className="text-slate-500 hover:text-slate-300 disabled:opacity-20
-                                   disabled:cursor-not-allowed transition-colors p-0.5"
-                      >
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                             strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                          <polyline points="6 9 12 15 18 9" />
-                        </svg>
-                      </button>
-                    </div>
+                    {editingId === item.id ? (
+                      <>
+                        <input
+                          autoFocus
+                          value={editTitle}
+                          onChange={e => setEditTitle(e.target.value)}
+                          onKeyDown={e => { if (e.key === 'Enter') handleEditSave(item.id); if (e.key === 'Escape') handleEditCancel() }}
+                          className="flex-1 min-w-0 rounded-lg border border-white/[0.15] bg-white/[0.06]
+                                     px-2.5 py-1 text-sm text-white outline-none focus:border-slate-400 transition-colors"
+                        />
+                        <button onClick={() => handleEditSave(item.id)} disabled={savingEdit || !editTitle.trim()}
+                          className="shrink-0 text-xs font-semibold px-2.5 py-1 rounded-lg border border-white/10
+                                     bg-white/[0.06] text-slate-200 hover:bg-white/[0.12] disabled:opacity-40 transition-colors">
+                          {savingEdit ? '…' : 'Guardar'}
+                        </button>
+                        <button onClick={handleEditCancel}
+                          className="shrink-0 text-xs text-slate-500 hover:text-slate-300 transition-colors px-1">
+                          Cancelar
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <span className="flex-1 min-w-0 text-sm text-slate-500 leading-snug break-words">
+                          {item.title}
+                        </span>
+                        {!restrictedMode && (
+                          <div className="shrink-0 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                            <button onClick={() => handleEditStart(item)} aria-label="Editar"
+                              className="text-slate-500 hover:text-slate-300 transition-colors p-0.5">
+                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                   strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+                                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+                              </svg>
+                            </button>
+                            <button onClick={() => handleDelete(item)} disabled={!!deletingId} aria-label="Eliminar"
+                              className="text-slate-500 hover:text-red-400 disabled:opacity-40 transition-colors p-0.5">
+                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                   strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                                <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
+                              </svg>
+                            </button>
+                            <button
+                              onClick={() => handleMove(item, 'up')}
+                              disabled={idx === 0}
+                              aria-label="Mover arriba"
+                              className="text-slate-500 hover:text-slate-300 disabled:opacity-20
+                                         disabled:cursor-not-allowed transition-colors p-0.5"
+                            >
+                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                   strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                                <polyline points="18 15 12 9 6 15" />
+                              </svg>
+                            </button>
+                            <button
+                              onClick={() => handleMove(item, 'down')}
+                              disabled={idx === futureQueue.length - 1}
+                              aria-label="Mover abajo"
+                              className="text-slate-500 hover:text-slate-300 disabled:opacity-20
+                                         disabled:cursor-not-allowed transition-colors p-0.5"
+                            >
+                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                   strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                                <polyline points="6 9 12 15 18 9" />
+                              </svg>
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    )}
                   </div>
                 ))}
               </div>
@@ -312,30 +489,32 @@ export default function ProjectNextStepsCard({ projectId, initialItems }: Props)
       )}
 
       {/* ── Agregar nuevo paso ── */}
-      <div className="flex items-center gap-2 pt-1 border-t border-white/[0.07]">
-        <input
-          type="text"
-          value={newTitle}
-          onChange={e => setNewTitle(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter') handleAdd() }}
-          placeholder="Nuevo paso…"
-          disabled={adding}
-          className="flex-1 rounded-lg border border-white/[0.15] bg-white/[0.06]
-                     px-3 py-1.5 text-sm text-white placeholder:text-slate-500
-                     outline-none focus:border-slate-400 transition-colors disabled:opacity-50"
-        />
-        <button
-          onClick={handleAdd}
-          disabled={adding || !newTitle.trim()}
-          className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors
-                      ${newTitle.trim() && !adding
-                        ? 'bg-sky-500/15 text-sky-300 border-sky-500/25 hover:bg-sky-500/25'
-                        : 'bg-white/[0.04] text-slate-600 border-white/[0.06] cursor-not-allowed'
-                      }`}
-        >
-          Agregar
-        </button>
-      </div>
+      {!restrictedMode && (
+        <div className="flex items-center gap-2 pt-1 border-t border-white/[0.07]">
+          <input
+            type="text"
+            value={newTitle}
+            onChange={e => setNewTitle(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter') handleAdd() }}
+            placeholder="Nuevo paso…"
+            disabled={adding}
+            className="flex-1 rounded-lg border border-white/[0.15] bg-white/[0.06]
+                       px-3 py-1.5 text-sm text-white placeholder:text-slate-500
+                       outline-none focus:border-slate-400 transition-colors disabled:opacity-50"
+          />
+          <button
+            onClick={handleAdd}
+            disabled={adding || !newTitle.trim()}
+            className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors
+                        ${newTitle.trim() && !adding
+                          ? 'bg-sky-500/15 text-sky-300 border-sky-500/25 hover:bg-sky-500/25'
+                          : 'bg-white/[0.04] text-slate-600 border-white/[0.06] cursor-not-allowed'
+                        }`}
+          >
+            Agregar
+          </button>
+        </div>
+      )}
 
     </div>
   )

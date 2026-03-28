@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useRef } from 'react'
+import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 
 // ── Types ──────────────────────────────────────────────────────────────────
@@ -42,6 +43,11 @@ type Project = {
   due_date:             string | null
   results_date:         string | null
   notes:                string | null
+  offer_type:           string | null
+  offer_plan:           string | null
+  contracted_phase:     number | null
+  offer_price:          number | null
+  external_costs:       number | null
   project_deliverables: Deliverable[]
 }
 
@@ -123,16 +129,16 @@ const EMPTY_CLIENT_FORM = {
 }
 
 const EMPTY_PROJECT_FORM = {
-  name:           '',
-  description:    '',
-  project_status: 'planning' as ProjectStatus,
-  progress:       0,
-  current_task:   '',
-  current_phase:  '',
-  next_step:      '',
-  start_date:     '',
-  due_date:       '',
-  results_date:   '',
+  name:             '',
+  description:      '',
+  offer_type:       '',
+  offer_plan:       '' as '' | 'base' | 'premium',
+  contracted_phase: '',
+  offer_price:      '',
+  project_status:   'planning' as ProjectStatus,
+  start_date:       '',
+  due_date:         '',
+  client_id:        '',
 }
 
 // ── Helper components ──────────────────────────────────────────────────────
@@ -322,6 +328,8 @@ function ProjectsSection({
   loading,
   onNew,
   onEdit,
+  onArchive,
+  onDelete,
   onStatusChange,
   onDeliverableToggle,
   onDeliverableAdd,
@@ -331,6 +339,8 @@ function ProjectsSection({
   loading:              boolean
   onNew:                () => void
   onEdit:               (p: Project) => void
+  onArchive:            (id: string) => void
+  onDelete:             (id: string) => void
   onStatusChange:       (id: string, status: string) => void
   onDeliverableToggle:  (projectId: string, delivId: string, done: boolean) => void
   onDeliverableAdd:     (projectId: string, label: string) => void
@@ -375,25 +385,28 @@ function ProjectsSection({
 
       {projects.map(p => (
         <div key={p.id}
-             className="rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 py-3 grid gap-2">
+             className="relative rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 py-3 grid gap-2">
 
-          {/* Nombre + estado */}
-          <div className="flex items-center gap-2">
-            <span className="flex-1 min-w-0 text-xs text-white font-medium truncate">{p.name}</span>
-            <select
-              value={p.project_status}
-              onChange={e => onStatusChange(p.id, e.target.value)}
-              className={`shrink-0 border rounded-full text-[10px] font-semibold px-2 py-0.5 outline-none
-                          cursor-pointer transition-all duration-150 appearance-none
-                          ${PROJECT_STATUS_STYLES[p.project_status as ProjectStatus] ?? PROJECT_STATUS_STYLES.planning}`}
-            >
-              {PROJECT_STATUSES.map(s => (
-                <option key={s} value={s} className="bg-[#0d0d17] text-slate-200">
-                  {PROJECT_STATUS_LABELS[s]}
-                </option>
-              ))}
-            </select>
-          </div>
+          {/* Badge de estado — esquina superior derecha */}
+          <select
+            value={p.project_status}
+            onChange={e => onStatusChange(p.id, e.target.value)}
+            className={`absolute top-2.5 right-2.5 border rounded-full text-[10px] font-semibold
+                        px-2 py-0.5 outline-none cursor-pointer transition-all duration-150
+                        appearance-none
+                        ${PROJECT_STATUS_STYLES[p.project_status as ProjectStatus] ?? PROJECT_STATUS_STYLES.planning}`}
+          >
+            {PROJECT_STATUSES.map(s => (
+              <option key={s} value={s} className="bg-[#0d0d17] text-slate-200">
+                {PROJECT_STATUS_LABELS[s]}
+              </option>
+            ))}
+          </select>
+
+          {/* Nombre */}
+          <p className="pr-14 text-[13px] font-semibold text-white leading-snug line-clamp-2">
+            {p.name}
+          </p>
 
           {/* Fase actual */}
           {p.current_phase && (
@@ -423,7 +436,7 @@ function ProjectsSection({
             />
           </div>
 
-          {/* Siguiente paso + editar */}
+          {/* Siguiente paso + acciones */}
           <div className="flex items-center justify-between gap-2 pt-1">
             {p.next_step ? (
               <p className="min-w-0 text-[10px] text-slate-500 truncate">
@@ -432,16 +445,38 @@ function ProjectsSection({
             ) : (
               <span />
             )}
-            <button
-              onClick={() => onEdit(p)}
-              aria-label="Editar proyecto"
-              className="shrink-0 text-slate-600 hover:text-slate-300 transition-colors duration-150"
-            >
-              <svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor"
-                   strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M8 1.5l1.5 1.5L3 9.5H1.5V8L8 1.5z" />
-              </svg>
-            </button>
+            <div className="shrink-0 flex items-center gap-0.5">
+              {/* Archivar */}
+              <button
+                onClick={() => onArchive(p.id)}
+                aria-label="Archivar proyecto"
+                className="h-6 w-6 grid place-items-center rounded-md
+                           text-slate-600 hover:text-slate-300 hover:bg-white/[0.06]
+                           transition-all duration-150"
+              >
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none"
+                     stroke="currentColor" strokeWidth="1.8"
+                     strokeLinecap="round" strokeLinejoin="round">
+                  <polyline points="21 8 21 21 3 21 3 8" />
+                  <rect x="1" y="3" width="22" height="5" />
+                  <line x1="10" y1="12" x2="14" y2="12" />
+                </svg>
+              </button>
+              {/* Eliminar */}
+              <button
+                onClick={() => onDelete(p.id)}
+                aria-label="Eliminar proyecto"
+                className="h-6 w-6 grid place-items-center rounded-md
+                           text-slate-600 hover:text-red-400/70 hover:bg-red-400/[0.07]
+                           transition-all duration-150"
+              >
+                <svg width="10" height="10" viewBox="0 0 10 10" fill="none"
+                     stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                  <line x1="1" y1="1" x2="9" y2="9" />
+                  <line x1="9" y1="1" x2="1" y2="9" />
+                </svg>
+              </button>
+            </div>
           </div>
 
         </div>
@@ -463,6 +498,8 @@ export default function ClientesPage() {
   const [editingClient,  setEditingClient]  = useState<Client | null>(null)
   const [saving,         setSaving]         = useState(false)
   const [form,           setForm]           = useState(EMPTY_CLIENT_FORM)
+  const [uploadingLogo,  setUploadingLogo]  = useState(false)
+  const [uploadLogoErr,  setUploadLogoErr]  = useState<string | null>(null)
 
   // Projects
   const [projects,        setProjects]        = useState<Project[]>([])
@@ -508,6 +545,7 @@ export default function ClientesPage() {
     const { data, error } = await supabase
       .from('clients')
       .select('id, created_at, business_name, contact_name, email, phone, country, client_status, services, notes, image_url, source_request_id')
+      .eq('is_archived', false)
       .order('created_at', { ascending: false })
     setLoadingData(false)
     if (error) { setFetchError(`Error: ${error.message} (${error.code})`); return }
@@ -520,6 +558,7 @@ export default function ClientesPage() {
       .from('projects')
       .select('*, project_deliverables(id, label, done, sort_order)')
       .eq('client_id', clientId)
+      .eq('is_archived', false)
       .order('created_at', { ascending: true })
     setLoadingProjects(false)
     if (!error) setProjects((data ?? []).map(p => ({
@@ -627,25 +666,32 @@ export default function ClientesPage() {
     setSavingProject(true)
     setProjectError(null)
     const payload = {
-      name:           projectForm.name,
-      description:    projectForm.description   || null,
-      project_status: projectForm.project_status,
-      progress:       projectForm.progress,
-      current_task:   projectForm.current_task  || null,
-      current_phase:  projectForm.current_phase || null,
-      next_step:      projectForm.next_step     || null,
-      start_date:     projectForm.start_date    || null,
-      due_date:       projectForm.due_date      || null,
-      results_date:   projectForm.results_date  || null,
+      name:             projectForm.name,
+      description:      projectForm.description      || null,
+      offer_type:       projectForm.offer_type        || null,
+      offer_plan:       projectForm.offer_plan        || null,
+      contracted_phase: projectForm.contracted_phase  ? parseInt(projectForm.contracted_phase)  : null,
+      offer_price:      projectForm.offer_price       ? parseFloat(projectForm.offer_price)     : null,
+      project_status:   projectForm.project_status,
+      start_date:       projectForm.start_date        || null,
+      due_date:         projectForm.due_date          || null,
     }
     if (editingProject) {
+      const editPayload = {
+        ...payload,
+        client_id: projectForm.client_id || editingProject.client_id,
+      }
       const { data, error } = await supabase
-        .from('projects').update(payload).eq('id', editingProject.id)
+        .from('projects').update(editPayload).eq('id', editingProject.id)
         .select('*, project_deliverables(id, label, done, sort_order)').single()
       setSavingProject(false)
       if (error) { setProjectError(`Error: ${error.message} (${error.code})`); return }
       if (data) {
-        setProjects(ps => ps.map(p => p.id === editingProject.id ? data : p))
+        if (editPayload.client_id !== editingProject.client_id) {
+          setProjects(ps => ps.filter(p => p.id !== editingProject.id))
+        } else {
+          setProjects(ps => ps.map(p => p.id === editingProject.id ? data : p))
+        }
         setShowProjectModal(false)
       }
     } else {
@@ -661,7 +707,45 @@ export default function ClientesPage() {
     }
   }
 
+  // ── Logo upload ──
+
+  async function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    if (!file) return
+    setUploadingLogo(true)
+    setUploadLogoErr(null)
+    const ext  = file.name.split('.').pop() ?? 'jpg'
+    const path = `${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`
+    const { error } = await supabase.storage
+      .from('client-logos')
+      .upload(path, file)
+    setUploadingLogo(false)
+    if (error) { setUploadLogoErr('No se pudo subir la imagen.'); return }
+    const { data } = supabase.storage.from('client-logos').getPublicUrl(path)
+    setForm(f => ({ ...f, image_url: data.publicUrl }))
+  }
+
   // ── UI helpers ──
+
+  // ── Placeholder actions (archive / delete) ──
+
+  async function handleArchiveClient(id: string) {
+    setClients(cs => cs.filter(c => c.id !== id))
+    await supabase.from('clients').update({ is_archived: true }).eq('id', id)
+  }
+
+  function handleDeleteClient(_id: string) {
+    // TODO: implementar lógica de eliminación de cliente
+  }
+
+  async function handleArchiveProject(id: string) {
+    setProjects(ps => ps.filter(p => p.id !== id))
+    await supabase.from('projects').update({ is_archived: true }).eq('id', id)
+  }
+
+  function handleDeleteProject(_id: string) {
+    // TODO: implementar lógica de eliminación de proyecto
+  }
 
   function showSaveError(msg: string) {
     if (errorTimer.current) clearTimeout(errorTimer.current)
@@ -703,16 +787,16 @@ export default function ClientesPage() {
   function openEditProject(p: Project) {
     setEditingProject(p)
     setProjectForm({
-      name:           p.name,
-      description:    p.description   ?? '',
-      project_status: p.project_status as ProjectStatus,
-      progress:       p.progress,
-      current_task:   p.current_task  ?? '',
-      current_phase:  p.current_phase ?? '',
-      next_step:      p.next_step     ?? '',
-      start_date:     p.start_date    ?? '',
-      due_date:       p.due_date      ?? '',
-      results_date:   p.results_date  ?? '',
+      name:             p.name,
+      description:      p.description      ?? '',
+      offer_type:       p.offer_type        ?? '',
+      offer_plan:       (p.offer_plan as '' | 'base' | 'premium') ?? '',
+      contracted_phase: p.contracted_phase  != null ? String(p.contracted_phase) : '',
+      offer_price:      p.offer_price       != null ? String(p.offer_price)       : '',
+      project_status:   p.project_status    as ProjectStatus,
+      start_date:       p.start_date        ?? '',
+      due_date:         p.due_date          ?? '',
+      client_id:        p.client_id,
     })
     setProjectError(null)
     setShowProjectModal(true)
@@ -740,20 +824,35 @@ export default function ClientesPage() {
             <p className="text-xs font-semibold tracking-[0.2em] uppercase text-slate-500 mb-1">Panel</p>
             <h1 className="text-2xl font-bold text-white">Clientes</h1>
           </div>
-          <button
-            onClick={openModal}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold
-                       bg-white/[0.06] border border-white/[0.10] text-white
-                       hover:bg-white/[0.10] hover:border-white/[0.18]
-                       transition-colors duration-150"
-          >
-            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor"
-                 strokeWidth="2" strokeLinecap="round">
-              <line x1="7" y1="1" x2="7" y2="13" />
-              <line x1="1" y1="7" x2="13" y2="7" />
-            </svg>
-            Nuevo cliente
-          </button>
+          <div className="flex items-center gap-2">
+            <Link href="/dashboard/clientes/archivados"
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium
+                             border border-white/[0.07] text-slate-500
+                             hover:text-slate-300 hover:border-white/[0.12]
+                             transition-colors duration-150">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                   strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="21 8 21 21 3 21 3 8" />
+                <rect x="1" y="3" width="22" height="5" />
+                <line x1="10" y1="12" x2="14" y2="12" />
+              </svg>
+              Archivados
+            </Link>
+            <button
+              onClick={openModal}
+              className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold
+                         bg-white/[0.06] border border-white/[0.10] text-white
+                         hover:bg-white/[0.10] hover:border-white/[0.18]
+                         transition-colors duration-150"
+            >
+              <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor"
+                   strokeWidth="2" strokeLinecap="round">
+                <line x1="7" y1="1" x2="7" y2="13" />
+                <line x1="1" y1="7" x2="13" y2="7" />
+              </svg>
+              Nuevo cliente
+            </button>
+          </div>
         </div>
 
         {saveError && (
@@ -784,7 +883,7 @@ export default function ClientesPage() {
 
         {clients.length > 0 && (
           <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,240px))] justify-center gap-4">
               {clients.map(c => {
                 const isSelected = selectedId === c.id
                 const status     = c.client_status as ClientStatus
@@ -797,81 +896,116 @@ export default function ClientesPage() {
                     onClick={() => setSelectedId(prev => prev === c.id ? null : c.id)}
                     className={`group relative rounded-2xl border cursor-pointer
                                 transition-all duration-150 overflow-hidden flex flex-col
+                                min-h-[280px]
                                 ${isSelected
                                   ? 'border-white/[0.18] bg-white/[0.055] shadow-[0_0_0_1px_rgba(255,255,255,0.04)]'
                                   : 'border-white/[0.07] bg-white/[0.02] hover:border-white/[0.12] hover:bg-white/[0.035]'
                                 }`}
                   >
-                    {/* Accent strip — status color */}
-                    <div className={`h-[2.5px] w-full ${accent}`} />
+                    {/* ── Header identidad ── */}
+                    <div className="relative flex items-center justify-center h-[112px]
+                                    bg-white/[0.02] border-b border-white/[0.05]">
 
-                    {/* Card body */}
-                    <div className="flex-1 px-5 pt-4 pb-4 flex flex-col gap-3.5">
+                      {/* Franja de estado */}
+                      <div className={`absolute top-0 inset-x-0 h-[2px] ${accent}`} />
 
-                      {/* Avatar + Nombre + Badge */}
-                      <div className="flex items-start gap-3.5">
-                        <ClientAvatar url={c.image_url} name={c.business_name} size="xl" />
-                        <div className="flex-1 min-w-0 pt-0.5">
-                          <h3 className="text-[13px] font-bold text-white leading-snug line-clamp-2 mb-2">
-                            {c.business_name}
-                          </h3>
-                          <span className={`inline-flex items-center gap-1.5 text-[10px] font-semibold
-                                            tracking-wide uppercase px-2 py-0.5 rounded-full border ${cls}`}>
-                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dot}`} />
-                            {CLIENT_STATUS_LABELS[status]}
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Contacto + País */}
-                      <div className="flex flex-col gap-1.5">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none"
-                               stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
-                               className="shrink-0 text-slate-600">
-                            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                            <circle cx="12" cy="7" r="4" />
-                          </svg>
-                          <span className="text-[12px] text-slate-400 truncate">{c.contact_name}</span>
-                        </div>
-                        {c.country && (
-                          <div className="flex items-center gap-2 min-w-0">
-                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none"
-                                 stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
-                                 className="shrink-0 text-slate-600">
-                              <circle cx="12" cy="12" r="10" />
-                              <line x1="2" y1="12" x2="22" y2="12" />
-                              <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
-                            </svg>
-                            <span className="text-[12px] text-slate-500 truncate">{c.country}</span>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Servicios */}
-                      {c.services?.length ? (
-                        <ServiceTags services={c.services} />
+                      {/* Logo o iniciales */}
+                      {c.image_url ? (
+                        <img
+                          src={c.image_url}
+                          alt={c.business_name}
+                          className="h-16 w-16 rounded-xl object-contain
+                                     border border-white/[0.08] bg-white/[0.02]"
+                        />
                       ) : (
-                        <span className="text-[10px] text-slate-700 italic">Sin servicios</span>
+                        <div className="h-16 w-16 rounded-xl bg-white/[0.05] border border-white/[0.08]
+                                        flex items-center justify-center text-xl font-bold
+                                        text-slate-400 tracking-tight select-none">
+                          {c.business_name
+                            .split(' ')
+                            .filter(Boolean)
+                            .map(w => w[0])
+                            .join('')
+                            .slice(0, 2)
+                            .toUpperCase()}
+                        </div>
                       )}
+
+                      {/* Badge de estado — esquina superior derecha */}
+                      <span className={`absolute top-3 right-3 inline-flex items-center gap-1
+                                        text-[9px] font-semibold tracking-wide uppercase
+                                        px-1.5 py-0.5 rounded-full border ${cls}`}>
+                        <span className={`w-1 h-1 rounded-full shrink-0 ${dot}`} />
+                        {CLIENT_STATUS_LABELS[status]}
+                      </span>
                     </div>
 
-                    {/* Footer */}
-                    <div className="px-5 py-2.5 border-t border-white/[0.04]
+                    {/* ── Cuerpo ── */}
+                    <div className="flex-1 px-4 py-5 flex flex-col gap-2.5">
+                      <h3 className="text-[14px] font-bold text-white leading-snug line-clamp-2">
+                        {c.business_name}
+                      </h3>
+                      <p className="text-[11px] text-slate-400 truncate">{c.contact_name}</p>
+                      {c.country && (
+                        <p className="text-[11px] text-slate-600 truncate">{c.country}</p>
+                      )}
+                      {c.services?.length ? (
+                        <div className="mt-auto pt-3">
+                          <ServiceTags services={c.services} />
+                        </div>
+                      ) : null}
+                    </div>
+
+                    {/* ── Footer ── */}
+                    <div className="px-4 py-3 border-t border-white/[0.04]
                                     flex items-center justify-between">
-                      <span className="text-[10px] text-slate-700">{formatDate(c.created_at)}</span>
-                      <button
-                        onClick={e => { e.stopPropagation(); openEditModal(c) }}
-                        aria-label="Editar cliente"
-                        className="opacity-0 group-hover:opacity-100 h-6 w-6 grid place-items-center
-                                   rounded-md text-slate-600 hover:text-slate-300 hover:bg-white/[0.06]
-                                   transition-all duration-150"
-                      >
-                        <svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor"
-                             strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                          <path d="M8 1.5l1.5 1.5L3 9.5H1.5V8L8 1.5z" />
-                        </svg>
-                      </button>
+                      <span className="text-[10px] text-slate-600">{formatDate(c.created_at)}</span>
+                      <div className="flex items-center gap-0.5">
+                        {/* Archivar */}
+                        <button
+                          onClick={e => { e.stopPropagation(); handleArchiveClient(c.id) }}
+                          aria-label="Archivar cliente"
+                          className="h-6 w-6 grid place-items-center rounded-md
+                                     text-slate-600 hover:text-slate-300 hover:bg-white/[0.07]
+                                     transition-all duration-150"
+                        >
+                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none"
+                               stroke="currentColor" strokeWidth="1.8"
+                               strokeLinecap="round" strokeLinejoin="round">
+                            <polyline points="21 8 21 21 3 21 3 8" />
+                            <rect x="1" y="3" width="22" height="5" />
+                            <line x1="10" y1="12" x2="14" y2="12" />
+                          </svg>
+                        </button>
+                        {/* Eliminar */}
+                        <button
+                          onClick={e => { e.stopPropagation(); handleDeleteClient(c.id) }}
+                          aria-label="Eliminar cliente"
+                          className="h-6 w-6 grid place-items-center rounded-md
+                                     text-slate-600 hover:text-red-400/70 hover:bg-red-400/[0.07]
+                                     transition-all duration-150"
+                        >
+                          <svg width="10" height="10" viewBox="0 0 10 10" fill="none"
+                               stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                            <line x1="1" y1="1" x2="9" y2="9" />
+                            <line x1="9" y1="1" x2="1" y2="9" />
+                          </svg>
+                        </button>
+                        {/* Editar */}
+                        <button
+                          onClick={e => { e.stopPropagation(); openEditModal(c) }}
+                          aria-label="Editar cliente"
+                          className="h-6 w-6 grid place-items-center rounded-md
+                                     text-slate-500 hover:text-slate-200 hover:bg-white/[0.07]
+                                     transition-all duration-150"
+                        >
+                          <svg width="11" height="11" viewBox="0 0 11 11" fill="none"
+                               stroke="currentColor" strokeWidth="1.5"
+                               strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M8 1.5l1.5 1.5L3 9.5H1.5V8L8 1.5z" />
+                          </svg>
+                        </button>
+                      </div>
                     </div>
 
                   </div>
@@ -993,6 +1127,8 @@ export default function ClientesPage() {
               loading={loadingProjects}
               onNew={openNewProject}
               onEdit={openEditProject}
+              onArchive={handleArchiveProject}
+              onDelete={handleDeleteProject}
               onStatusChange={handleProjectStatusChange}
               onDeliverableToggle={handleDeliverableToggle}
               onDeliverableAdd={handleDeliverableAdd}
@@ -1103,6 +1239,8 @@ export default function ClientesPage() {
                 loading={loadingProjects}
                 onNew={openNewProject}
                 onEdit={openEditProject}
+                onArchive={handleArchiveProject}
+                onDelete={handleDeleteProject}
                 onStatusChange={handleProjectStatusChange}
                 onDeliverableToggle={handleDeliverableToggle}
                 onDeliverableAdd={handleDeliverableAdd}
@@ -1208,18 +1346,47 @@ export default function ClientesPage() {
               {/* Logo / imagen */}
               <div className="col-span-2 grid gap-1.5">
                 <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
-                  Logo / imagen <span className="text-slate-600 normal-case font-normal">(URL)</span>
+                  Logo / imagen
                 </label>
-                <div className="flex items-center gap-3">
+                <div className="flex items-start gap-3">
                   <ClientAvatar url={form.image_url || null} name={form.business_name || '?'} size="md" />
-                  <input
-                    type="url"
-                    placeholder="https://ejemplo.com/logo.png"
-                    {...field('image_url')}
-                    className="flex-1 rounded-xl border border-white/[0.08] bg-white/[0.03]
-                               px-3.5 py-2.5 text-sm text-white placeholder-slate-600
-                               outline-none focus:border-slate-500 transition-colors duration-150"
-                  />
+                  <div className="flex-1 grid gap-2">
+                    <label className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl border
+                                       cursor-pointer transition-colors duration-150
+                                       ${uploadingLogo
+                                         ? 'border-white/[0.06] bg-white/[0.01] cursor-not-allowed opacity-60'
+                                         : 'border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.06] hover:border-white/[0.14]'
+                                       }`}>
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                           strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"
+                           className="shrink-0 text-slate-500">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                        <polyline points="17 8 12 3 7 8" />
+                        <line x1="12" y1="3" x2="12" y2="15" />
+                      </svg>
+                      <span className="text-sm text-slate-400">
+                        {uploadingLogo ? 'Subiendo...' : 'Subir archivo'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={uploadingLogo}
+                        onChange={handleLogoUpload}
+                        className="sr-only"
+                      />
+                    </label>
+                    {uploadLogoErr && (
+                      <p className="text-[11px] text-red-400">{uploadLogoErr}</p>
+                    )}
+                    <input
+                      type="url"
+                      placeholder="o pega una URL..."
+                      {...field('image_url')}
+                      className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
+                                 px-3.5 py-2.5 text-sm text-white placeholder-slate-600
+                                 outline-none focus:border-slate-500 transition-colors duration-150"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -1280,7 +1447,7 @@ export default function ClientesPage() {
             <div className="flex items-center justify-between px-6 py-5 border-b border-white/[0.06]
                             sticky top-0 bg-[#0d0d17]">
               <div>
-                <p className="text-[10px] font-semibold tracking-widest uppercase text-slate-600">
+                <p className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
                   {selected?.business_name}
                 </p>
                 <h2 className="text-base font-bold text-white mt-0.5">
@@ -1299,29 +1466,154 @@ export default function ClientesPage() {
               </button>
             </div>
 
-            <form onSubmit={handleProjectSave} className="px-6 py-6 grid gap-5">
+            <form onSubmit={handleProjectSave} className="px-6 py-5 flex flex-col gap-5">
 
-              {/* Nombre */}
-              <div className="grid gap-1.5">
-                <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
-                  Nombre <span className="text-red-400">*</span>
-                </label>
-                <input
-                  required
-                  type="text"
-                  placeholder="Web principal, Branding..."
-                  value={projectForm.name}
-                  onChange={e => setProjectForm(f => ({ ...f, name: e.target.value }))}
-                  className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
-                             px-3.5 py-2.5 text-sm text-white placeholder-slate-600
-                             outline-none focus:border-slate-500 transition-colors duration-150"
-                />
+              {/* ── Datos base ── */}
+              <div className="grid gap-3.5">
+                <p className="text-xs font-semibold tracking-widest uppercase text-slate-400">
+                  Datos base
+                </p>
+                <div className="grid gap-1.5">
+                  <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
+                    Nombre <span className="text-red-400">*</span>
+                  </label>
+                  <input
+                    required
+                    type="text"
+                    placeholder="Web principal, Branding..."
+                    value={projectForm.name}
+                    onChange={e => setProjectForm(f => ({ ...f, name: e.target.value }))}
+                    className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
+                               px-3.5 py-2.5 text-sm text-white placeholder-slate-600
+                               outline-none focus:border-slate-500 transition-colors duration-150"
+                  />
+                </div>
+                <div className="grid gap-1.5">
+                  <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
+                    Descripción
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Breve descripción del proyecto..."
+                    value={projectForm.description}
+                    onChange={e => setProjectForm(f => ({ ...f, description: e.target.value }))}
+                    className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
+                               px-3.5 py-2.5 text-sm text-white placeholder-slate-600
+                               outline-none focus:border-slate-500 transition-colors duration-150"
+                  />
+                </div>
+                {editingProject && (
+                  <div className="grid gap-1.5">
+                    <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
+                      Cliente asignado
+                    </label>
+                    <select
+                      value={projectForm.client_id}
+                      onChange={e => setProjectForm(f => ({ ...f, client_id: e.target.value }))}
+                      className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
+                                 px-3.5 py-2.5 text-sm text-white
+                                 outline-none focus:border-slate-500 transition-colors duration-150
+                                 appearance-none cursor-pointer"
+                    >
+                      {clients.map(c => (
+                        <option key={c.id} value={c.id} className="bg-[#0d0d17] text-slate-200">
+                          {c.business_name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
 
-              {/* Estado + Avance */}
-              <div className="grid grid-cols-2 gap-4">
+              <div className="border-t border-white/[0.05]" />
+
+              {/* ── Oferta / contratación ── */}
+              <div className="grid gap-3.5">
+                <p className="text-xs font-semibold tracking-widest uppercase text-slate-400">
+                  Oferta / contratación
+                </p>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="grid gap-1.5">
+                    <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
+                      Tipo de servicio
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Web, Branding, SEO..."
+                      value={projectForm.offer_type}
+                      onChange={e => setProjectForm(f => ({ ...f, offer_type: e.target.value }))}
+                      className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
+                                 px-3.5 py-2.5 text-sm text-white placeholder-slate-600
+                                 outline-none focus:border-slate-500 transition-colors duration-150"
+                    />
+                  </div>
+                  <div className="grid gap-1.5">
+                    <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
+                      Plan
+                    </label>
+                    <select
+                      value={projectForm.offer_plan}
+                      onChange={e => setProjectForm(f => ({ ...f, offer_plan: e.target.value as '' | 'base' | 'premium' }))}
+                      className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
+                                 px-3 py-2.5 text-sm text-white outline-none
+                                 focus:border-slate-500 transition-colors duration-150"
+                    >
+                      <option value="" className="bg-[#0d0d17] text-slate-500">— Sin plan —</option>
+                      <option value="base"    className="bg-[#0d0d17] text-white">Base</option>
+                      <option value="premium" className="bg-[#0d0d17] text-white">Premium</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="grid gap-1.5">
+                    <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
+                      Fase contratada
+                    </label>
+                    <select
+                      value={projectForm.contracted_phase}
+                      onChange={e => setProjectForm(f => ({ ...f, contracted_phase: e.target.value }))}
+                      className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
+                                 px-3 py-2.5 text-sm text-white outline-none
+                                 focus:border-slate-500 transition-colors duration-150"
+                    >
+                      <option value="" className="bg-[#0d0d17] text-slate-500">— Sin definir —</option>
+                      {PHASES.map((ph, i) => (
+                        <option key={ph} value={String(i + 1)} className="bg-[#0d0d17] text-white">
+                          {i + 1}. {ph}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid gap-1.5">
+                    <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
+                      Precio acordado
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      placeholder="0.00"
+                      value={projectForm.offer_price}
+                      onChange={e => setProjectForm(f => ({ ...f, offer_price: e.target.value }))}
+                      className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
+                                 px-3.5 py-2.5 text-sm text-white placeholder-slate-600
+                                 outline-none focus:border-slate-500 transition-colors duration-150"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="border-t border-white/[0.05]" />
+
+              {/* ── Estado y fechas ── */}
+              <div className="grid gap-3.5">
+                <p className="text-xs font-semibold tracking-widest uppercase text-slate-400">
+                  Estado y fechas
+                </p>
                 <div className="grid gap-1.5">
-                  <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">Estado</label>
+                  <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
+                    Estado
+                  </label>
                   <select
                     value={projectForm.project_status}
                     onChange={e => setProjectForm(f => ({ ...f, project_status: e.target.value as ProjectStatus }))}
@@ -1334,131 +1626,34 @@ export default function ClientesPage() {
                     ))}
                   </select>
                 </div>
-                <div className="grid gap-1.5">
-                  <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
-                    Avance —{' '}
-                    <span className="text-white normal-case font-semibold">{projectForm.progress}%</span>
-                  </label>
-                  <input
-                    type="range"
-                    min="0" max="100" step="5"
-                    value={projectForm.progress}
-                    onChange={e => setProjectForm(f => ({ ...f, progress: Number(e.target.value) }))}
-                    className="mt-2.5 w-full accent-slate-400"
-                  />
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="grid gap-1.5">
+                    <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
+                      Inicio
+                    </label>
+                    <input
+                      type="date"
+                      value={projectForm.start_date}
+                      onChange={e => setProjectForm(f => ({ ...f, start_date: e.target.value }))}
+                      className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
+                                 px-3 py-2.5 text-sm text-white outline-none
+                                 focus:border-slate-500 transition-colors duration-150"
+                    />
+                  </div>
+                  <div className="grid gap-1.5">
+                    <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
+                      Obj. de entrega
+                    </label>
+                    <input
+                      type="date"
+                      value={projectForm.due_date}
+                      onChange={e => setProjectForm(f => ({ ...f, due_date: e.target.value }))}
+                      className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
+                                 px-3 py-2.5 text-sm text-white outline-none
+                                 focus:border-slate-500 transition-colors duration-150"
+                    />
+                  </div>
                 </div>
-              </div>
-
-              {/* Fase actual + Tarea actual */}
-              <div className="grid grid-cols-2 gap-4">
-                <div className="grid gap-1.5">
-                  <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
-                    Fase actual
-                  </label>
-                  <select
-                    value={projectForm.current_phase}
-                    onChange={e => setProjectForm(f => ({ ...f, current_phase: e.target.value }))}
-                    className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
-                               px-3 py-2.5 text-sm text-white outline-none
-                               focus:border-slate-500 transition-colors duration-150"
-                  >
-                    <option value="" className="bg-[#0d0d17] text-slate-500">— Sin fase —</option>
-                    {PHASES.map((ph, i) => (
-                      <option key={ph} value={ph} className="bg-[#0d0d17] text-white">
-                        {i + 1}. {ph}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="grid gap-1.5">
-                  <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
-                    ¿Qué se está haciendo?
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Maquetando home..."
-                    value={projectForm.current_task}
-                    onChange={e => setProjectForm(f => ({ ...f, current_task: e.target.value }))}
-                    className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
-                               px-3.5 py-2.5 text-sm text-white placeholder-slate-600
-                               outline-none focus:border-slate-500 transition-colors duration-150"
-                  />
-                </div>
-              </div>
-
-              {/* Siguiente paso */}
-              <div className="grid gap-1.5">
-                <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
-                  Siguiente paso
-                </label>
-                <input
-                  type="text"
-                  placeholder="Enviar propuesta de paleta de colores..."
-                  value={projectForm.next_step}
-                  onChange={e => setProjectForm(f => ({ ...f, next_step: e.target.value }))}
-                  className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
-                             px-3.5 py-2.5 text-sm text-white placeholder-slate-600
-                             outline-none focus:border-slate-500 transition-colors duration-150"
-                />
-              </div>
-
-              {/* Descripción */}
-              <div className="grid gap-1.5">
-                <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
-                  Descripción
-                </label>
-                <input
-                  type="text"
-                  placeholder="Breve descripción del proyecto..."
-                  value={projectForm.description}
-                  onChange={e => setProjectForm(f => ({ ...f, description: e.target.value }))}
-                  className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
-                             px-3.5 py-2.5 text-sm text-white placeholder-slate-600
-                             outline-none focus:border-slate-500 transition-colors duration-150"
-                />
-              </div>
-
-              {/* Fechas */}
-              <div className="grid grid-cols-2 gap-4">
-                <div className="grid gap-1.5">
-                  <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">Inicio</label>
-                  <input
-                    type="date"
-                    value={projectForm.start_date}
-                    onChange={e => setProjectForm(f => ({ ...f, start_date: e.target.value }))}
-                    className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
-                               px-3 py-2.5 text-sm text-white outline-none
-                               focus:border-slate-500 transition-colors duration-150"
-                  />
-                </div>
-                <div className="grid gap-1.5">
-                  <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
-                    Obj. de entrega
-                  </label>
-                  <input
-                    type="date"
-                    value={projectForm.due_date}
-                    onChange={e => setProjectForm(f => ({ ...f, due_date: e.target.value }))}
-                    className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
-                               px-3 py-2.5 text-sm text-white outline-none
-                               focus:border-slate-500 transition-colors duration-150"
-                  />
-                </div>
-              </div>
-
-              {/* Fecha primeros resultados */}
-              <div className="grid gap-1.5">
-                <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
-                  Primeros resultados estimados
-                </label>
-                <input
-                  type="date"
-                  value={projectForm.results_date}
-                  onChange={e => setProjectForm(f => ({ ...f, results_date: e.target.value }))}
-                  className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
-                             px-3 py-2.5 text-sm text-white outline-none
-                             focus:border-slate-500 transition-colors duration-150"
-                />
               </div>
 
               {projectError && (

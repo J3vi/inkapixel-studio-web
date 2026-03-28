@@ -97,14 +97,14 @@ export default function LoginModal({ onClose }: Props) {
           <div className="mb-3">
             <Image
               src="/brand/logo-inkapixel.svg"
-              alt="InkaPixel Studio"
+              alt="Volkra Studio"
               width={36}
               height={36}
               className="h-9 w-auto"
             />
           </div>
           <p className="text-xs font-semibold tracking-[0.18em] uppercase text-slate-500 mb-3">
-            InkaPixel Studio
+            Volkra Studio
           </p>
           <h2 className="text-xl font-bold text-white leading-tight">
             Acceso al portal

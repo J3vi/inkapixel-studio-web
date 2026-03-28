@@ -8,8 +8,8 @@ import { supabase } from '@/lib/supabase'
 type ClientAccess = {
   id: string
   user_id: string
-  client_id: string | null   // null cuando role = 'admin'
-  role: 'admin' | 'client'
+  client_id: string | null   // null cuando role = 'admin' o 'partner'
+  role: 'admin' | 'client' | 'partner'
   is_active: boolean
   notes: string | null
   created_at: string
@@ -21,6 +21,19 @@ type ClientAccess = {
 type Client = {
   id: string
   business_name: string
+}
+
+type ProjectOption = {
+  id:          string
+  name:        string
+  client_name: string | null
+}
+
+type PartnerAssignment = {
+  id:           string
+  project_id:   string
+  project_name: string
+  client_name:  string | null
 }
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
@@ -38,14 +51,20 @@ export default function AccesosPage() {
   // ── Create form state
   const [formEmail,    setFormEmail]    = useState('')
   const [formClientId, setFormClientId] = useState('')
-  const [formRole,     setFormRole]     = useState<'admin' | 'client'>('client')
+  const [formRole,     setFormRole]     = useState<'admin' | 'client' | 'partner'>('client')
   const [formNotes,    setFormNotes]    = useState('')
 
   // ── Edit form state (populated when editingId changes)
-  const [editRole,     setEditRole]     = useState<'admin' | 'client'>('client')
+  const [editRole,     setEditRole]     = useState<'admin' | 'client' | 'partner'>('client')
   const [editClientId, setEditClientId] = useState<string>('')
   const [editNotes,    setEditNotes]    = useState('')
   const [editActive,   setEditActive]   = useState(true)
+
+  // ── Partner project assignment state
+  const [allProjects,        setAllProjects]        = useState<ProjectOption[]>([])
+  const [partnerAssignments, setPartnerAssignments] = useState<PartnerAssignment[]>([])
+  const [assigningProjectId, setAssigningProjectId] = useState('')
+  const [assigningProject,   setAssigningProject]   = useState(false)
 
   // ── Load ──────────────────────────────────────────────────────────────────
 
@@ -83,8 +102,21 @@ export default function AccesosPage() {
       user_email:           row.user_email ?? '',
     }))
 
+    const { data: projectData } = await supabase
+      .from('projects')
+      .select('id, name, clients(business_name)')
+      .eq('is_archived', false)
+      .order('name')
+
     setAccesses(mapped)
     setClients(clientData ?? [])
+    setAllProjects(
+      (projectData ?? []).map((p: any) => ({
+        id:          p.id,
+        name:        p.name,
+        client_name: p.clients?.business_name ?? null,
+      }))
+    )
     setLoading(false)
   }
 
@@ -146,13 +178,64 @@ export default function AccesosPage() {
 
   // ── Edit ───────────────────────────────────────────────────────────────────
 
-  function openEdit(access: ClientAccess) {
-    if (editingId === access.id) { setEditingId(null); return }
+  async function openEdit(access: ClientAccess) {
+    if (editingId === access.id) { setEditingId(null); setPartnerAssignments([]); return }
     setEditingId(access.id)
     setEditRole(access.role)
     setEditClientId(access.client_id ?? '')
     setEditNotes(access.notes ?? '')
     setEditActive(access.is_active)
+    setAssigningProjectId('')
+    if (access.role === 'partner') {
+      await loadPartnerAssignments(access.user_id)
+    } else {
+      setPartnerAssignments([])
+    }
+  }
+
+  async function loadPartnerAssignments(userId: string) {
+    const { data } = await supabase
+      .from('partner_projects')
+      .select('id, project_id, projects(name, clients(business_name))')
+      .eq('user_id', userId)
+    setPartnerAssignments(
+      (data ?? []).map((row: any) => ({
+        id:           row.id,
+        project_id:   row.project_id,
+        project_name: row.projects?.name ?? '',
+        client_name:  row.projects?.clients?.business_name ?? null,
+      }))
+    )
+  }
+
+  async function handleAssignProject(userId: string) {
+    if (!assigningProjectId) return
+    setAssigningProject(true)
+    const { data: sessionData } = await supabase.auth.getSession()
+    const assignedBy = sessionData.session?.user.id ?? null
+    const { data, error } = await supabase
+      .from('partner_projects')
+      .insert({ user_id: userId, project_id: assigningProjectId, assigned_by: assignedBy })
+      .select('id, project_id, projects(name, clients(business_name))')
+      .single()
+    setAssigningProject(false)
+    if (error) { setError(error.message); return }
+    if (data) {
+      setPartnerAssignments(prev => [...prev, {
+        id:           data.id,
+        project_id:   data.project_id,
+        project_name: (data as any).projects?.name ?? '',
+        client_name:  (data as any).projects?.clients?.business_name ?? null,
+      }])
+      setAssigningProjectId('')
+    }
+  }
+
+  async function handleRemoveAssignment(assignmentId: string) {
+    const { error } = await supabase
+      .from('partner_projects').delete().eq('id', assignmentId)
+    if (error) { setError(error.message); return }
+    setPartnerAssignments(prev => prev.filter(a => a.id !== assignmentId))
   }
 
   async function handleSaveEdit(e: React.FormEvent) {
@@ -249,15 +332,16 @@ export default function AccesosPage() {
               <select
                 value={formRole}
                 onChange={e => {
-                  const r = e.target.value as 'admin' | 'client'
+                  const r = e.target.value as 'admin' | 'client' | 'partner'
                   setFormRole(r)
-                  if (r === 'admin') setFormClientId('')
+                  if (r === 'admin' || r === 'partner') setFormClientId('')
                 }}
                 className="w-full rounded-lg border border-white/[0.08] bg-[#0d0d17]
                            px-3 py-2 text-sm text-white
                            focus:outline-none focus:border-white/20"
               >
                 <option value="client">client — solo ve sus proyectos</option>
+                <option value="partner">partner — ve proyectos asignados</option>
                 <option value="admin">admin — acceso completo al panel</option>
               </select>
             </div>
@@ -266,8 +350,8 @@ export default function AccesosPage() {
             <div>
               <label className="block text-xs text-slate-500 mb-1.5">
                 Cliente
-                {formRole === 'admin' && (
-                  <span className="ml-2 text-slate-600">(no aplica para admin)</span>
+                {(formRole === 'admin' || formRole === 'partner') && (
+                  <span className="ml-2 text-slate-600">(no aplica)</span>
                 )}
               </label>
               {formRole === 'client' ? (
@@ -446,15 +530,16 @@ export default function AccesosPage() {
                             <select
                               value={editRole}
                               onChange={e => {
-                                const r = e.target.value as 'admin' | 'client'
+                                const r = e.target.value as 'admin' | 'client' | 'partner'
                                 setEditRole(r)
-                                if (r === 'admin') setEditClientId('')
+                                if (r === 'admin' || r === 'partner') setEditClientId('')
                               }}
                               className="w-full rounded-lg border border-white/[0.08] bg-[#0d0d17]
                                          px-3 py-2 text-sm text-white
                                          focus:outline-none focus:border-white/20"
                             >
                               <option value="client">client</option>
+                              <option value="partner">partner</option>
                               <option value="admin">admin</option>
                             </select>
                           </div>
@@ -463,7 +548,7 @@ export default function AccesosPage() {
                           <div>
                             <label className="block text-xs text-slate-500 mb-1.5">
                               Cliente
-                              {editRole === 'admin' && (
+                              {(editRole === 'admin' || editRole === 'partner') && (
                                 <span className="ml-2 text-slate-600">(no aplica)</span>
                               )}
                             </label>
@@ -518,6 +603,83 @@ export default function AccesosPage() {
                             </select>
                           </div>
 
+                          {/* ── Partner: proyectos asignados ── */}
+                          {editRole === 'partner' && (
+                            <div className="sm:col-span-2 lg:col-span-4 border-t border-white/[0.06] pt-4 mt-1">
+                              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">
+                                Proyectos asignados
+                              </p>
+
+                              {/* Chips */}
+                              <div className="flex flex-wrap gap-2 mb-3 min-h-[24px]">
+                                {partnerAssignments.length === 0 ? (
+                                  <p className="text-xs text-slate-600 italic">Sin proyectos asignados aún</p>
+                                ) : partnerAssignments.map(a => (
+                                  <span key={a.id}
+                                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg
+                                                   bg-white/[0.05] border border-white/[0.08] text-xs text-slate-300">
+                                    <span className="font-medium">{a.project_name}</span>
+                                    {a.client_name && (
+                                      <span className="text-slate-600">· {a.client_name}</span>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveAssignment(a.id)}
+                                      aria-label="Quitar proyecto"
+                                      className="ml-0.5 text-slate-600 hover:text-red-400 transition-colors leading-none"
+                                    >
+                                      ×
+                                    </button>
+                                  </span>
+                                ))}
+                              </div>
+
+                              {/* Selector + botón asignar */}
+                              {(() => {
+                                const assignedIds = new Set(partnerAssignments.map(a => a.project_id))
+                                const available   = allProjects.filter(p => !assignedIds.has(p.id))
+                                if (available.length === 0) return (
+                                  partnerAssignments.length > 0
+                                    ? <p className="text-xs text-slate-600 italic">Todos los proyectos ya están asignados</p>
+                                    : null
+                                )
+                                return (
+                                  <div className="flex items-center gap-2">
+                                    <select
+                                      value={assigningProjectId}
+                                      onChange={e => setAssigningProjectId(e.target.value)}
+                                      className="flex-1 rounded-lg border border-white/[0.08] bg-[#0d0d17]
+                                                 px-3 py-1.5 text-sm text-white
+                                                 focus:outline-none focus:border-white/20"
+                                    >
+                                      <option value="">Seleccionar proyecto…</option>
+                                      {available.map(p => (
+                                        <option key={p.id} value={p.id}>
+                                          {p.name}{p.client_name ? ` · ${p.client_name}` : ''}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <button
+                                      type="button"
+                                      disabled={!assigningProjectId || assigningProject}
+                                      onClick={() => {
+                                        const a = accesses.find(x => x.id === editingId)
+                                        if (a) handleAssignProject(a.user_id)
+                                      }}
+                                      className="px-3 py-1.5 rounded-lg text-xs font-medium
+                                                 bg-white/[0.06] border border-white/[0.08] text-slate-300
+                                                 hover:bg-white/[0.12] hover:text-white
+                                                 disabled:opacity-40 disabled:cursor-not-allowed
+                                                 transition-colors"
+                                    >
+                                      {assigningProject ? '…' : 'Asignar'}
+                                    </button>
+                                  </div>
+                                )
+                              })()}
+                            </div>
+                          )}
+
                           {/* Actions */}
                           <div className="sm:col-span-2 lg:col-span-4 flex gap-3 pt-1">
                             <button
@@ -566,6 +728,10 @@ export default function AccesosPage() {
           </li>
           <li>
             <span className="text-slate-400">4.</span>{' '}
+            Rol <span className="text-slate-300">partner</span>: accede al portal y ve solo los proyectos que se le asignen. No requiere cliente.
+          </li>
+          <li>
+            <span className="text-slate-400">5.</span>{' '}
             Usa <span className="text-slate-300">Editar</span> en cualquier fila para cambiar rol, cliente, notas o estado.
           </li>
         </ul>
@@ -576,12 +742,20 @@ export default function AccesosPage() {
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
-function RoleBadge({ role }: { role: 'admin' | 'client' }) {
+function RoleBadge({ role }: { role: 'admin' | 'client' | 'partner' }) {
   if (role === 'admin') {
     return (
       <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium
                        bg-violet-500/10 text-violet-400 border border-violet-500/20">
         admin
+      </span>
+    )
+  }
+  if (role === 'partner') {
+    return (
+      <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium
+                       bg-amber-500/10 text-amber-400 border border-amber-500/20">
+        partner
       </span>
     )
   }

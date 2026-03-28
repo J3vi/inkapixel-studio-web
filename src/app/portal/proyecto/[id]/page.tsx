@@ -4,37 +4,42 @@ import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
+import ProjectOperativeCard from '@/components/dashboard/projects/project-operative-card'
+import ProjectChecklistCard, { type ChecklistItem } from '@/components/dashboard/projects/project-checklist-card'
+import ProjectDeliverablesCard, { type ProjectDeliverable } from '@/components/dashboard/projects/project-deliverables-card'
+import ProjectClientAssetsCard, { type ClientAsset } from '@/components/dashboard/projects/project-client-assets-card'
+import ProjectResourcesCard, { type ProjectResource } from '@/components/dashboard/projects/project-resources-card'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
-
 type Asset = {
-  id:          string
-  label:       string
-  is_received: boolean
-  sort_order:  number
-  created_at:  string
+  id: string
+  title: string
+  type: string | null
+  url: string | null
+  notes: string | null
+  sort_order: number
+  created_at: string
 }
 
 type Deliverable = {
-  id:         string
-  label:      string
-  done:       boolean
+  id: string
+  title: string
+  description: string | null
+  status: string
+  due_date: string | null
+  delivered_at: string | null
   sort_order: number
   created_at: string
 }
 
 type Resource = {
-  id:   string
-  name: string
-  url:  string
-}
-
-type ChecklistItem = {
-  id:           string
-  title:        string
-  is_completed: boolean
-  sort_order:   number
-  created_at:   string
+  id: string
+  title: string
+  type: string | null
+  url: string | null
+  notes: string | null
+  sort_order: number
+  created_at: string
 }
 
 type Diagnostic = {
@@ -57,23 +62,14 @@ type Project = {
   due_date:       string | null
   results_date:   string | null
   client_id:      string
-  client_assets:  Asset[]
-  deliverables:   Deliverable[]
-  resources:      Resource[]
+  client_assets:  ClientAsset[]
+  deliverables:   ProjectDeliverable[]
+  resources:      ProjectResource[]
 }
 
 type PageState = 'loading' | 'no-access' | 'not-found' | 'ready'
 
 // ── Constants ─────────────────────────────────────────────────────────────────
-
-const PHASES = [
-  'Diagnóstico',
-  'Recolección de activos',
-  'Estrategia y estructura',
-  'Implementación',
-  'Revisión y ajustes',
-  'Seguimiento y optimización',
-]
 
 const STATUS_LABELS: Record<string, string> = {
   planning:  'Planificando',
@@ -102,17 +98,7 @@ function formatDate(iso: string | null) {
   })
 }
 
-function truncateUrl(url: string, max = 48): string {
-  try {
-    const { host, pathname } = new URL(url)
-    const full = host + pathname
-    return full.length > max ? full.slice(0, max) + '…' : full
-  } catch {
-    return url.length > max ? url.slice(0, max) + '…' : url
-  }
-}
-
-// ── Sub-components (read-only) ────────────────────────────────────────────────
+// ── Sub-components ───────────────────────────────────────────────────────────
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
@@ -141,10 +127,6 @@ export default function PortalProjectPage() {
   const [checklist,  setChecklist]  = useState<ChecklistItem[]>([])
   const [state,      setState]      = useState<PageState>('loading')
 
-  // Checklist: add only
-  const [newTitle, setNewTitle] = useState('')
-  const [adding,   setAdding]   = useState(false)
-
   useEffect(() => { if (id) init(id) }, [id])
 
   async function init(projectId: string) {
@@ -163,27 +145,41 @@ export default function PortalProjectPage() {
     if (!accessData) { setState('no-access'); return }
     if (accessData.role === 'admin') { router.replace('/dashboard'); return }
 
-    const clientId = accessData.client_id
+    // 3. Validar acceso según rol
+    if (accessData.role === 'partner') {
+      const { data: allowed } = await supabase
+        .from('partner_projects')
+        .select('project_id')
+        .eq('user_id', session.user.id)
+        .eq('project_id', projectId)
+        .maybeSingle()
+      if (!allowed) { setState('not-found'); return }
+    }
 
-    // 3. Cargar todo en paralelo
+    // Construir query base del proyecto (con o sin filtro client_id)
+    const projectQuery = supabase
+      .from('projects')
+      .select(`
+        id, name, project_status, progress,
+        current_phase, current_task, next_step,
+        start_date, due_date, results_date, client_id,
+        project_client_assets ( id, label, is_received, sort_order, created_at ),
+        project_deliverables   ( id, label, done,        sort_order, created_at )
+      `)
+      .eq('id', projectId)
+
+    if (accessData.role !== 'partner') {
+      projectQuery.eq('client_id', accessData.client_id)
+    }
+
+    // 4. Cargar todo en paralelo
     const [
       { data: projData, error: projErr },
       { data: diagData },
       { data: resourcesData },
       { data: checklistData },
     ] = await Promise.all([
-      supabase
-        .from('projects')
-        .select(`
-          id, name, project_status, progress,
-          current_phase, current_task, next_step,
-          start_date, due_date, results_date, client_id,
-          project_client_assets ( id, label, is_received, sort_order, created_at ),
-          project_deliverables   ( id, label, done,        sort_order, created_at )
-        `)
-        .eq('id', projectId)
-        .eq('client_id', clientId)   // filtro de seguridad
-        .single(),
+      projectQuery.single(),
       supabase
         .from('project_diagnostics')
         .select('main_goal, primary_channel, main_bottleneck, next_step, status')
@@ -191,7 +187,7 @@ export default function PortalProjectPage() {
         .maybeSingle(),
       supabase
         .from('project_resources')
-        .select('id, name, url')
+        .select('id, name, url, created_at')
         .eq('project_id', projectId)
         .order('created_at', { ascending: true }),
       supabase
@@ -212,41 +208,17 @@ export default function PortalProjectPage() {
     setProject({
       ...projData,
       client_id:    projData.client_id,
-      client_assets: (rawAssets as Asset[]).sort(
+      client_assets: (rawAssets as ClientAsset[]).sort(
         (a, b) => a.sort_order - b.sort_order || a.created_at.localeCompare(b.created_at)
       ),
-      deliverables: (rawDelivs as Deliverable[]).sort(
+      deliverables: (rawDelivs as ProjectDeliverable[]).sort(
         (a, b) => a.sort_order - b.sort_order || a.created_at.localeCompare(b.created_at)
       ),
-      resources: (resourcesData ?? []) as Resource[],
+      resources: (resourcesData ?? []) as ProjectResource[],
     })
     setDiagnostic(diagData ?? null)
     setChecklist((checklistData ?? []) as ChecklistItem[])
     setState('ready')
-  }
-
-  async function handleAddChecklist() {
-    if (!project) return
-    const title = newTitle.trim()
-    if (!title) return
-    setAdding(true)
-    const maxOrder = checklist.length > 0
-      ? Math.max(...checklist.map(i => i.sort_order ?? 0))
-      : -1
-    const { data, error } = await supabase
-      .from('project_checklist_items')
-      .insert({
-        project_id:   project.id,
-        title,
-        is_completed: false,
-        sort_order:   maxOrder + 1,
-      })
-      .select('id, title, is_completed, sort_order, created_at')
-      .single()
-    setAdding(false)
-    if (error || !data) return
-    setChecklist(prev => [...prev, data as ChecklistItem])
-    setNewTitle('')
   }
 
   // ── States ─────────────────────────────────────────────────────────────────
@@ -264,7 +236,7 @@ export default function PortalProjectPage() {
       <div className="flex flex-col items-center justify-center min-h-[40vh] gap-3 text-center">
         <p className="text-white font-medium">Sin acceso activo</p>
         <p className="text-sm text-slate-500">
-          Contacta a InkaPixel Studio para activar tu acceso.
+          Contacta a Volkra Studio para activar tu acceso.
         </p>
       </div>
     )
@@ -284,16 +256,9 @@ export default function PortalProjectPage() {
     )
   }
 
-  const statusCls  = STATUS_STYLES[project.project_status] ?? STATUS_STYLES.planning
-  const statusTxt  = STATUS_LABELS[project.project_status] ?? project.project_status
-  const phaseIdx   = project.current_phase ? PHASES.indexOf(project.current_phase) : -1
-  const hasDates   = project.start_date || project.due_date || project.results_date
-  const assetsRecv = project.client_assets.filter(a => a.is_received).length
-  const delivDone  = project.deliverables.filter(d => d.done).length
-  const checkDone  = checklist.filter(i => i.is_completed).length
-
-  // Solo mostrar la card de estado si hay al menos un campo con valor
-  const hasStatusInfo = project.current_task || project.next_step || diagnostic?.main_bottleneck
+  const statusCls = STATUS_STYLES[project.project_status] ?? STATUS_STYLES.planning
+  const statusTxt = STATUS_LABELS[project.project_status] ?? project.project_status
+  const hasDates  = project.start_date || project.due_date || project.results_date
 
   // ── Render ─────────────────────────────────────────────────────────────────
 
@@ -323,179 +288,44 @@ export default function PortalProjectPage() {
           >
             Ruta →
           </Link>
+          <Link
+            href={`/portal/proyecto/${project.id}/ofertas`}
+            className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full border
+                       border-white/10 bg-white/[0.04] text-slate-400
+                       hover:bg-white/[0.08] hover:text-white transition-all duration-150"
+          >
+            Ofertas →
+          </Link>
         </div>
       </div>
 
       <div className="grid gap-5">
 
-        {/* ── Estado actual ── */}
-        {hasStatusInfo && (
-          <Card>
-            <SectionLabel>Estado actual</SectionLabel>
-
-            {project.current_task && (
-              <div className="grid gap-0.5">
-                <p className="text-[10px] font-semibold tracking-widest uppercase text-slate-600">
-                  Qué se está haciendo
-                </p>
-                <p className="text-sm text-slate-200 leading-relaxed">{project.current_task}</p>
-              </div>
-            )}
-
-            {project.next_step && (
-              <div className="grid gap-0.5">
-                <p className="text-[10px] font-semibold tracking-widest uppercase text-slate-600">
-                  Siguiente paso
-                </p>
-                <p className="text-sm text-slate-300 leading-relaxed">{project.next_step}</p>
-              </div>
-            )}
-
-            {diagnostic?.main_bottleneck && (
-              <div className="grid gap-0.5">
-                <p className="text-[10px] font-semibold tracking-widest uppercase text-slate-600">
-                  Cuello de botella
-                </p>
-                <p className="text-sm text-slate-300 leading-relaxed">
-                  {diagnostic.main_bottleneck}
-                </p>
-              </div>
-            )}
-          </Card>
-        )}
-
-        {/* ── Fase + Progreso ── */}
-        <Card>
-          <div className="flex items-center justify-between">
-            <SectionLabel>Progreso del proyecto</SectionLabel>
-            <span className="text-xs font-semibold text-slate-300 tabular-nums">{project.progress}%</span>
-          </div>
-
-          <div className="h-1.5 w-full rounded-full bg-white/[0.07] overflow-hidden">
-            <div
-              className="h-full rounded-full transition-all duration-500"
-              style={{
-                width: `${project.progress}%`,
-                background: project.progress === 100
-                  ? 'rgb(167 139 250 / 0.7)'
-                  : 'rgb(148 163 184 / 0.4)',
-              }}
-            />
-          </div>
-
-          {project.current_phase && (
-            <div className="grid gap-0.5">
-              <SectionLabel>Fase actual</SectionLabel>
-              <p className="text-sm text-slate-200">
-                {phaseIdx >= 0 && (
-                  <span className="text-slate-600 mr-1.5">{phaseIdx + 1}/{PHASES.length}</span>
-                )}
-                {project.current_phase}
-              </p>
-            </div>
-          )}
-        </Card>
+        {/* ── Operativo (fase, tarea, siguiente paso, progreso) ── */}
+        <ProjectOperativeCard
+          projectId={project.id}
+          current_phase={project.current_phase}
+          current_task={project.current_task}
+          progress={project.progress}
+          notes={null}
+          next_step={project.next_step}
+          restrictedMode={true}
+        />
 
         {/* ── Grid: Activos + Entregables + Fechas + Recursos ── */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
 
-          {/* Activos pendientes */}
-          <Card>
-            <div className="flex items-center justify-between">
-              <SectionLabel>Activos pendientes</SectionLabel>
-              {project.client_assets.length > 0 && (
-                <span className="text-[10px] text-slate-500 tabular-nums">
-                  {assetsRecv}/{project.client_assets.length}
-                </span>
-              )}
-            </div>
+          <ProjectClientAssetsCard
+            projectId={project.id}
+            initialAssets={project.client_assets}
+          />
 
-            {project.client_assets.length === 0 ? (
-              <p className="text-sm text-slate-500">Sin activos registrados.</p>
-            ) : (
-              <div className="grid gap-1.5">
-                {project.client_assets.map(a => (
-                  <div key={a.id} className="flex items-start gap-2.5">
-                    <span className={`shrink-0 mt-0.5 h-4 w-4 rounded border flex items-center justify-center
-                                      ${a.is_received
-                                        ? 'bg-emerald-500/25 border-emerald-500/40'
-                                        : 'border-white/20'
-                                      }`}>
-                      {a.is_received && (
-                        <svg width="9" height="9" viewBox="0 0 9 9" fill="none" stroke="currentColor"
-                             strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"
-                             className="text-emerald-400">
-                          <polyline points="1.5 4.5 3.5 6.5 7.5 2.5" />
-                        </svg>
-                      )}
-                    </span>
-                    <span className={`flex-1 min-w-0 text-sm leading-snug break-words
-                                      ${a.is_received ? 'line-through text-slate-600' : 'text-slate-200'}`}>
-                      {a.label}
-                    </span>
-                    <span className={`shrink-0 text-[9px] font-semibold tracking-wide uppercase
-                                      px-2 py-0.5 rounded-full border
-                                      ${a.is_received
-                                        ? 'text-emerald-400 bg-emerald-400/10 border-emerald-400/20'
-                                        : 'text-slate-500 bg-transparent border-white/[0.1]'
-                                      }`}>
-                      {a.is_received ? 'Recibido' : 'Pendiente'}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </Card>
+          <ProjectDeliverablesCard
+            projectId={project.id}
+            initialDeliverables={project.deliverables}
+          />
 
-          {/* Entregables */}
-          <Card>
-            <div className="flex items-center justify-between">
-              <SectionLabel>Entregables</SectionLabel>
-              {project.deliverables.length > 0 && (
-                <span className="text-[10px] text-slate-500 tabular-nums">
-                  {delivDone}/{project.deliverables.length}
-                </span>
-              )}
-            </div>
-
-            {project.deliverables.length === 0 ? (
-              <p className="text-sm text-slate-500">Sin entregables registrados.</p>
-            ) : (
-              <div className="grid gap-1.5">
-                {project.deliverables.map(d => (
-                  <div key={d.id} className="flex items-start gap-2.5">
-                    <span className={`shrink-0 mt-0.5 h-4 w-4 rounded border flex items-center justify-center
-                                      ${d.done
-                                        ? 'bg-violet-500/25 border-violet-500/40'
-                                        : 'border-white/20'
-                                      }`}>
-                      {d.done && (
-                        <svg width="9" height="9" viewBox="0 0 9 9" fill="none" stroke="currentColor"
-                             strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"
-                             className="text-violet-300">
-                          <polyline points="1.5 4.5 3.5 6.5 7.5 2.5" />
-                        </svg>
-                      )}
-                    </span>
-                    <span className={`flex-1 min-w-0 text-sm leading-snug break-words
-                                      ${d.done ? 'line-through text-slate-600' : 'text-slate-200'}`}>
-                      {d.label}
-                    </span>
-                    <span className={`shrink-0 text-[9px] font-semibold tracking-wide uppercase
-                                      px-2 py-0.5 rounded-full border
-                                      ${d.done
-                                        ? 'text-violet-400 bg-violet-400/10 border-violet-400/20'
-                                        : 'text-slate-500 bg-transparent border-white/[0.1]'
-                                      }`}>
-                      {d.done ? 'Completado' : 'Pendiente'}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </Card>
-
-          {/* Fechas */}
+          {/* Fechas (sin componente compartido) */}
           <Card>
             <SectionLabel>Fechas</SectionLabel>
             {!hasDates ? (
@@ -524,119 +354,18 @@ export default function PortalProjectPage() {
             )}
           </Card>
 
-          {/* Recursos */}
-          <Card>
-            <SectionLabel>Recursos del proyecto</SectionLabel>
-            {project.resources.length === 0 ? (
-              <p className="text-sm text-slate-500">Sin recursos compartidos.</p>
-            ) : (
-              <div className="grid gap-2">
-                {project.resources.map(r => (
-                  <div key={r.id} className="flex items-center gap-2.5 min-w-0">
-                    <div className="flex-1 min-w-0 grid gap-0.5">
-                      <span className="text-sm text-slate-200 truncate">{r.name}</span>
-                      <span className="text-xs text-slate-500 truncate font-mono">
-                        {truncateUrl(r.url)}
-                      </span>
-                    </div>
-                    <a
-                      href={r.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="shrink-0 text-[11px] font-semibold px-2.5 py-1 rounded-lg border
-                                 border-white/10 bg-white/[0.04] text-slate-400
-                                 hover:bg-white/[0.08] hover:text-white transition-all duration-150"
-                    >
-                      Abrir ↗
-                    </a>
-                  </div>
-                ))}
-              </div>
-            )}
-          </Card>
+          <ProjectResourcesCard
+            projectId={project.id}
+            initialResources={project.resources}
+          />
 
         </div>
 
         {/* ── Checklist compartido ── */}
-        <div className="rounded-2xl border border-white/[0.09] bg-white/[0.03] px-5 py-5 grid gap-3">
-
-          <div className="flex items-center justify-between">
-            <SectionLabel>Checklist compartido</SectionLabel>
-            {checklist.length > 0 && (
-              <span className="text-[10px] text-slate-500 tabular-nums">
-                {checkDone}/{checklist.length}
-              </span>
-            )}
-          </div>
-
-          {checklist.length === 0 && (
-            <p className="text-sm text-slate-500">Sin tareas registradas.</p>
-          )}
-
-          {checklist.length > 0 && (
-            <div className="grid gap-1">
-              {checklist.map(item => (
-                <div key={item.id} className="flex items-start gap-2.5 py-1">
-                  {/* Indicador visual — no interactivo */}
-                  <span className={`shrink-0 mt-0.5 h-4 w-4 rounded border flex items-center justify-center
-                                    ${item.is_completed
-                                      ? 'bg-emerald-500/20 border-emerald-500/40'
-                                      : 'border-white/20'
-                                    }`}>
-                    {item.is_completed && (
-                      <svg width="9" height="9" viewBox="0 0 9 9" fill="none" stroke="currentColor"
-                           strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"
-                           className="text-emerald-400">
-                        <polyline points="1.5 4.5 3.5 6.5 7.5 2.5" />
-                      </svg>
-                    )}
-                  </span>
-
-                  <span className={`flex-1 min-w-0 text-sm line-clamp-2 break-words
-                                    ${item.is_completed ? 'line-through text-slate-600' : 'text-slate-200'}`}>
-                    {item.title}
-                  </span>
-
-                  <span className={`shrink-0 text-[9px] font-semibold tracking-wide uppercase
-                                    px-2 py-0.5 rounded-full border
-                                    ${item.is_completed
-                                      ? 'text-emerald-400 bg-emerald-400/10 border-emerald-400/20'
-                                      : 'text-slate-500 bg-transparent border-white/[0.1]'
-                                    }`}>
-                    {item.is_completed ? 'Hecho' : 'Pendiente'}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Agregar ítem — única acción permitida al cliente */}
-          <div className="flex items-center gap-2 pt-1 border-t border-white/[0.07]">
-            <input
-              type="text"
-              value={newTitle}
-              onChange={e => setNewTitle(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter') handleAddChecklist() }}
-              placeholder="Agregar punto al checklist…"
-              disabled={adding}
-              className="flex-1 rounded-lg border border-white/[0.15] bg-white/[0.06]
-                         px-3 py-1.5 text-sm text-white placeholder:text-slate-500
-                         outline-none focus:border-slate-400 transition-colors disabled:opacity-50"
-            />
-            <button
-              onClick={handleAddChecklist}
-              disabled={adding || !newTitle.trim()}
-              className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors
-                          ${newTitle.trim() && !adding
-                            ? 'bg-sky-500/15 text-sky-300 border-sky-500/25 hover:bg-sky-500/25'
-                            : 'bg-white/[0.04] text-slate-600 border-white/[0.06] cursor-not-allowed'
-                          }`}
-            >
-              Agregar
-            </button>
-          </div>
-
-        </div>
+        <ProjectChecklistCard
+          projectId={project.id}
+          initialItems={checklist}
+        />
 
         {/* ── Diagnóstico (solo lectura) ── */}
         {diagnostic && (

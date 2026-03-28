@@ -7,9 +7,9 @@ import { supabase } from '@/lib/supabase'
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 type Access = {
-  role:      'admin' | 'client'
-  client_id: string
-  clients:   { business_name: string } | null
+  role:      'admin' | 'client' | 'partner'
+  client_id: string | null
+  clients:   { business_name: string; image_url: string | null } | null
 }
 
 type Project = {
@@ -19,6 +19,7 @@ type Project = {
   progress:       number
   current_phase:  string | null
   current_task:   string | null
+  clients:        { business_name: string; image_url: string | null } | null
 }
 
 type Status = 'planning' | 'active' | 'paused' | 'review' | 'done' | 'cancelled'
@@ -61,6 +62,41 @@ const STATUS_ACCENT: Record<Status, string> = {
   cancelled: 'bg-red-400/25',
 }
 
+// ── Avatar helpers ────────────────────────────────────────────────────────────
+
+function clientHue(name: string) {
+  let hash = 0
+  for (const ch of name) hash = ch.charCodeAt(0) + ((hash << 5) - hash)
+  return Math.abs(hash) % 360
+}
+
+function initials(name: string) {
+  return name.split(' ').filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase()
+}
+
+function ClientAvatar({ url, name }: { url: string | null; name: string }) {
+  const ini = name ? initials(name) : '—'
+  const hue = clientHue(name || '?')
+  if (url) {
+    return (
+      <img
+        src={url}
+        alt={name}
+        className="h-9 w-9 rounded-full object-cover border border-white/[0.10] shrink-0"
+      />
+    )
+  }
+  return (
+    <div
+      className="h-9 w-9 rounded-full flex items-center justify-center
+                 text-xs font-bold shrink-0 border border-white/[0.08]"
+      style={{ background: `hsl(${hue} 22% 12%)`, color: `hsl(${hue} 55% 62%)` }}
+    >
+      {ini}
+    </div>
+  )
+}
+
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 export default function PortalPage() {
@@ -80,7 +116,7 @@ export default function PortalPage() {
     // 2. Buscar acceso activo para este usuario
     const { data: accessData } = await supabase
       .from('client_access')
-      .select('role, client_id, clients ( business_name )')
+      .select('role, client_id, clients ( business_name, image_url )')
       .eq('user_id', session.user.id)
       .eq('is_active', true)
       .maybeSingle()
@@ -96,22 +132,65 @@ export default function PortalPage() {
 
     const parsedAccess: Access = {
       role:      accessData.role,
-      client_id: accessData.client_id,
-      clients:   Array.isArray(accessData.clients)
-        ? (accessData.clients[0] ?? null)
-        : accessData.clients as { business_name: string } | null,
+      client_id: accessData.client_id ?? null,
+      clients: Array.isArray(accessData.clients)
+      ? (
+        accessData.clients[0]
+          ? {
+              business_name: (accessData.clients[0] as { business_name: string }).business_name,
+              image_url: (accessData.clients[0] as { image_url?: string | null }).image_url ?? null,
+            }
+          : null
+      )
+  : (
+      accessData.clients
+        ? {
+            business_name: (accessData.clients as { business_name: string }).business_name,
+            image_url: (accessData.clients as { image_url?: string | null }).image_url ?? null,
+          }
+        : null
+    ),
     }
 
     setAccess(parsedAccess)
 
-    // 3. Proyectos solo de su cliente
-    const { data: projectData } = await supabase
-      .from('projects')
-      .select('id, name, project_status, progress, current_phase, current_task')
-      .eq('client_id', parsedAccess.client_id)
-      .order('created_at', { ascending: false })
+    // 3. Proyectos según rol
+    if (accessData.role === 'partner') {
+      // obtener ids asignados en partner_projects
+      const { data: assignments } = await supabase
+        .from('partner_projects')
+        .select('project_id')
+        .eq('user_id', session.user.id)
 
-    setProjects(projectData ?? [])
+      const ids = (assignments ?? []).map((a: { project_id: string }) => a.project_id)
+
+      if (ids.length === 0) {
+        setProjects([])
+      } else {
+        const { data: projectData } = await supabase
+          .from('projects')
+          .select('id, name, project_status, progress, current_phase, current_task, clients(business_name, image_url)')
+          .in('id', ids)
+          .eq('is_archived', false)
+          .order('created_at', { ascending: false })
+        setProjects((projectData ?? []).map(p => ({
+          ...p,
+          clients: Array.isArray(p.clients) ? (p.clients[0] ?? null) : p.clients,
+        })) as Project[])
+      }
+    } else {
+      // client: filtra por client_id
+      const { data: projectData } = await supabase
+        .from('projects')
+        .select('id, name, project_status, progress, current_phase, current_task, clients(business_name, image_url)')
+        .eq('client_id', parsedAccess.client_id)
+        .order('created_at', { ascending: false })
+      setProjects((projectData ?? []).map(p => ({
+        ...p,
+        clients: Array.isArray(p.clients) ? (p.clients[0] ?? null) : p.clients,
+      })) as Project[])
+    }
+
     setState('ready')
   }
 
@@ -140,7 +219,7 @@ export default function PortalPage() {
           <p className="text-white font-medium mb-1">Sin acceso activo</p>
           <p className="text-sm text-slate-500 max-w-xs">
             Tu cuenta no tiene un acceso activo configurado.
-            Contacta a InkaPixel Studio para que activen tu acceso.
+Contacta a Volkra Studio para que activen tu acceso.
           </p>
         </div>
       </div>
@@ -156,12 +235,12 @@ export default function PortalPage() {
       {/* Greeting */}
       <div className="mb-8">
         <p className="text-xs font-semibold tracking-[0.2em] uppercase text-slate-600 mb-1">
-          Portal cliente
+          Portal
         </p>
         <h1 className="text-2xl font-bold text-white">
-          {clientName || 'Mis proyectos'}
+          {access?.role === 'partner' ? 'Mis proyectos asignados' : (clientName || 'Mis proyectos')}
         </h1>
-        {clientName && (
+        {access?.role !== 'partner' && clientName && (
           <p className="text-sm text-slate-500 mt-1">
             Aquí puedes ver el avance de tus proyectos.
           </p>
@@ -182,6 +261,15 @@ export default function PortalPage() {
             const label   = STATUS_LABELS[status]   ?? status
             const phaseIdx = p.current_phase ? PHASES.indexOf(p.current_phase) : -1
 
+            // client: todos los proyectos son del mismo cliente → usar join verificado de client_access
+            // partner: proyectos de distintos clientes → usar join de projects
+            const avatarUrl  = access?.role === 'client'
+              ? (access?.clients?.image_url  ?? null)
+              : (p.clients?.image_url  ?? null)
+            const avatarName = access?.role === 'client'
+              ? (access?.clients?.business_name ?? p.name)
+              : (p.clients?.business_name ?? p.name)
+
             return (
               <div
                 key={p.id}
@@ -195,16 +283,22 @@ export default function PortalPage() {
 
                 <div className="flex flex-col gap-3 px-4 pt-4 pb-4 flex-1">
 
-                  {/* Nombre + estado */}
-                  <div>
-                    <p className="text-[13px] font-bold text-white leading-snug line-clamp-2 mb-2">
-                      {p.name}
-                    </p>
-                    <span className={`inline-flex items-center gap-1.5 border rounded-full
-                                      text-[10px] font-semibold px-2 py-0.5 ${badge}`}>
-                      <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0 opacity-70" />
-                      {label}
-                    </span>
+                  {/* Avatar + nombre + estado */}
+                  <div className="flex items-start gap-3">
+                    <ClientAvatar
+                      url={avatarUrl}
+                      name={avatarName}
+                    />
+                    <div className="flex-1 min-w-0 pt-0.5">
+                      <p className="text-[13px] font-bold text-white leading-snug line-clamp-2 mb-1.5">
+                        {p.name}
+                      </p>
+                      <span className={`inline-flex items-center gap-1.5 border rounded-full
+                                        text-[10px] font-semibold px-2 py-0.5 ${badge}`}>
+                        <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0 opacity-70" />
+                        {label}
+                      </span>
+                    </div>
                   </div>
 
                   {/* Fase */}

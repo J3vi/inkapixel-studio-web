@@ -6,8 +6,8 @@ import WhatsAppFloat from '@/components/WhatsAppFloat'
 const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "InkaPixel Studio",
-  description: "Estudio de implementación digital. Sistemas, portales, dashboards y automatizaciones para negocios que quieren operar con orden.",
+title: "Volkra Studio",
+description: "Volkra Studio. Estudio de implementación digital. Sistemas, portales, dashboards y automatizaciones para negocios que quieren operar con orden.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

@@ -18,7 +18,7 @@ import ProjectResourcesCard, {
 } from "@/components/dashboard/projects/project-resources-card";
 import { supabase } from "@/lib/supabase";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
 // ── Types ──────────────────────────────────────────────────────────────────
@@ -45,6 +45,11 @@ type Project = {
   due_date: string | null;
   results_date: string | null;
   notes: string | null;
+  offer_type: string | null;
+  offer_plan: string | null;
+  contracted_phase: number | null;
+  offer_price: number | null;
+  external_costs: number | null;
   clients: { id: string; business_name: string } | null;
   client_assets: ClientAsset[];
   deliverables: ProjectDeliverable[];
@@ -249,83 +254,81 @@ function OperativePanel({
     setEditing(false);
   }
 
-  // ── Read mode ──
-  if (!editing) {
-    return (
-      <div className="rounded-2xl border border-white/[0.09] bg-white/[0.03] mb-5">
-        <div className="flex items-center justify-between px-5 pt-4 pb-1">
-          <SectionLabel>Estado operativo</SectionLabel>
-          <button
-            onClick={handleEdit}
-            className="text-[10px] text-slate-500 hover:text-slate-300 transition-colors"
-            title="Editar bloqueo principal"
-          >
-            Editar bloqueo
-          </button>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-white/[0.07]">
-          <OperativeItem
-            label="Prioridad actual"
-            value={priority}
-            empty="Sin paso activo en la cola"
-          />
-          <OperativeItem
-            label="Siguiente paso"
-            value={nextStep}
-            empty="Cola vacía"
-          />
-          <OperativeItem
-            label="Bloqueo principal"
-            value={bottleneck}
-            empty="Sin bloqueo registrado"
-          />
-        </div>
-      </div>
-    );
-  }
-
-  // ── Edit mode (solo bloqueo) ──
+  // ── Unified render ──
   return (
-    <div className="rounded-2xl border border-white/[0.12] bg-white/[0.03] px-5 py-5 grid gap-4 mb-5">
-      <div className="flex items-center justify-between">
-        <SectionLabel>Editar — bloqueo principal</SectionLabel>
-        {saveErr && (
-          <span className="text-[10px] text-red-400">Error al guardar</span>
-        )}
+    <div className="rounded-2xl border border-white/[0.09] bg-white/[0.03] mb-5">
+      <div className="px-5 pt-4 pb-1">
+        <SectionLabel>Estado operativo</SectionLabel>
       </div>
-
-      <div className="grid gap-1.5">
-        <SectionLabel>Bloqueo principal</SectionLabel>
-        <textarea
-          value={draft.bottleneck}
-          onChange={(e) => setDraft({ bottleneck: e.target.value })}
-          rows={3}
-          placeholder="¿Qué está frenando el avance?"
-          className="w-full rounded-xl border border-white/[0.15] bg-white/[0.06]
-                     px-3 py-2.5 text-sm text-white placeholder:text-slate-500
-                     leading-relaxed resize-none outline-none
-                     focus:border-slate-400 transition-colors"
+      <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-white/[0.07]">
+        <OperativeItem
+          label="Prioridad actual"
+          value={priority}
+          empty="Sin paso activo en la cola"
         />
-      </div>
+        <OperativeItem
+          label="Siguiente paso"
+          value={nextStep}
+          empty="Cola vacía"
+        />
 
-      <div className="flex items-center gap-2 justify-end pt-1 border-t border-white/[0.07]">
-        <button
-          onClick={handleCancel}
-          className="px-3 py-1.5 rounded-lg text-xs text-slate-500 hover:text-slate-300 transition-colors"
-        >
-          Cancelar
-        </button>
-        <button
-          onClick={handleSave}
-          disabled={saving}
-          className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors
-                      ${saving
-                        ? "bg-white/[0.04] text-slate-600 border-white/[0.06] cursor-not-allowed"
-                        : "bg-sky-500/15 text-sky-300 border-sky-500/25 hover:bg-sky-500/25"
-                      }`}
-        >
-          {saving ? "Guardando…" : "Guardar"}
-        </button>
+        {/* Bloqueo principal — editable inline */}
+        <div className="px-5 py-4 grid gap-1.5">
+          <div className="flex items-center justify-between">
+            <p className="text-[10px] font-semibold tracking-widest uppercase text-slate-600">
+              Bloqueo principal
+            </p>
+            {!editing ? (
+              <button
+                onClick={handleEdit}
+                className="text-[10px] text-slate-600 hover:text-slate-400 transition-colors"
+              >
+                Editar
+              </button>
+            ) : saveErr ? (
+              <span className="text-[10px] text-red-400">Error al guardar</span>
+            ) : null}
+          </div>
+
+          {!editing ? (
+            bottleneck
+              ? <p className="text-sm text-slate-200 leading-relaxed">{bottleneck}</p>
+              : <p className="text-sm text-slate-500 italic">Sin bloqueo registrado</p>
+          ) : (
+            <div className="grid gap-2">
+              <textarea
+                autoFocus
+                value={draft.bottleneck}
+                onChange={(e) => setDraft({ bottleneck: e.target.value })}
+                rows={3}
+                placeholder="¿Qué está frenando el avance?"
+                className="w-full rounded-xl border border-white/[0.15] bg-white/[0.06]
+                           px-3 py-2 text-sm text-white placeholder:text-slate-500
+                           leading-relaxed resize-none outline-none
+                           focus:border-slate-400 transition-colors"
+              />
+              <div className="flex items-center gap-2 justify-end">
+                <button
+                  onClick={handleCancel}
+                  className="px-2.5 py-1 rounded-lg text-xs text-slate-500 hover:text-slate-300 transition-colors"
+                >
+                  Cancelar
+                </button>
+                <button
+                  onClick={handleSave}
+                  disabled={saving}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors
+                              ${saving
+                                ? "bg-white/[0.04] text-slate-600 border-white/[0.06] cursor-not-allowed"
+                                : "bg-sky-500/15 text-sky-300 border-sky-500/25 hover:bg-sky-500/25"
+                              }`}
+                >
+                  {saving ? "…" : "Guardar"}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -538,11 +541,234 @@ function DatesCard({
   );
 }
 
+function OfferCard({
+  projectId,
+  offer_type,
+  offer_plan,
+  contracted_phase,
+  offer_price,
+  external_costs,
+  onSave,
+}: {
+  projectId: string;
+  offer_type: string | null;
+  offer_plan: string | null;
+  contracted_phase: number | null;
+  offer_price: number | null;
+  external_costs: number | null;
+  onSave: (patch: {
+    offer_type: string | null;
+    offer_plan: string | null;
+    contracted_phase: number | null;
+    offer_price: number | null;
+    external_costs: number | null;
+  }) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveErr, setSaveErr] = useState(false);
+  const [draft, setDraft] = useState({
+    offer_type: offer_type ?? "",
+    offer_plan: offer_plan ?? "",
+    contracted_phase: contracted_phase != null ? String(contracted_phase) : "",
+    offer_price: offer_price != null ? String(offer_price) : "",
+    external_costs: external_costs != null ? String(external_costs) : "",
+  });
+
+  function handleEdit() {
+    setDraft({
+      offer_type: offer_type ?? "",
+      offer_plan: offer_plan ?? "",
+      contracted_phase: contracted_phase != null ? String(contracted_phase) : "",
+      offer_price: offer_price != null ? String(offer_price) : "",
+      external_costs: external_costs != null ? String(external_costs) : "",
+    });
+    setSaveErr(false);
+    setEditing(true);
+  }
+
+  function handleCancel() {
+    setEditing(false);
+    setSaveErr(false);
+  }
+
+  async function handleSave() {
+    setSaving(true);
+    setSaveErr(false);
+    const patch = {
+      offer_type: draft.offer_type.trim() || null,
+      offer_plan: draft.offer_plan || null,
+      contracted_phase: draft.contracted_phase ? parseInt(draft.contracted_phase, 10) : null,
+      offer_price: draft.offer_price ? parseFloat(draft.offer_price) : null,
+      external_costs: draft.external_costs ? parseFloat(draft.external_costs) : null,
+    };
+    const { error } = await supabase.from("projects").update(patch).eq("id", projectId);
+    setSaving(false);
+    if (error) { setSaveErr(true); return; }
+    onSave(patch);
+    setEditing(false);
+  }
+
+  // ── Read mode ──
+  if (!editing) {
+    const hasData =
+      offer_type || offer_plan || contracted_phase != null ||
+      offer_price != null || external_costs != null;
+    return (
+      <div className="rounded-2xl border border-white/[0.09] bg-white/[0.03] px-5 py-5 grid gap-3">
+        <div className="flex items-center justify-between">
+          <SectionLabel>Oferta</SectionLabel>
+          <button
+            onClick={handleEdit}
+            className="text-[10px] text-slate-500 hover:text-slate-300 transition-colors"
+          >
+            Editar
+          </button>
+        </div>
+        {hasData ? (
+          <div className="grid gap-2.5">
+            <div className="flex items-baseline justify-between">
+              <span className="text-xs text-slate-500">Tipo</span>
+              <span className={`text-sm ${offer_type ? "text-slate-300" : "text-slate-600 italic"}`}>
+                {offer_type ?? "Sin definir"}
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between">
+              <span className="text-xs text-slate-500">Plan</span>
+              <span className={`text-sm capitalize ${offer_plan ? "text-slate-300" : "text-slate-600 italic"}`}>
+                {offer_plan ?? "Sin definir"}
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between">
+              <span className="text-xs text-slate-500">Fase contratada</span>
+              <span className={`text-sm tabular-nums ${contracted_phase != null ? "text-slate-300" : "text-slate-600 italic"}`}>
+                {contracted_phase != null ? `Fase ${contracted_phase}` : "Sin definir"}
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between">
+              <span className="text-xs text-slate-500">Precio</span>
+              <span className={`text-sm tabular-nums ${offer_price != null ? "text-slate-200 font-medium" : "text-slate-600 italic"}`}>
+                {offer_price != null
+                  ? `S/ ${offer_price.toLocaleString("es-PE", { minimumFractionDigits: 2 })}`
+                  : "Sin definir"}
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between">
+              <span className="text-xs text-slate-500">Costos externos</span>
+              <span className={`text-sm tabular-nums ${external_costs != null ? "text-slate-300" : "text-slate-600 italic"}`}>
+                {external_costs != null
+                  ? `S/ ${external_costs.toLocaleString("es-PE", { minimumFractionDigits: 2 })}`
+                  : "Sin definir"}
+              </span>
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs text-slate-600 italic">Sin datos de oferta registrados.</p>
+        )}
+      </div>
+    );
+  }
+
+  // ── Edit mode ──
+  const inputCls =
+    "w-full rounded-xl border border-white/[0.10] bg-white/[0.04] px-3 py-2 text-sm text-white outline-none focus:border-slate-400 transition-colors";
+  const labelCls =
+    "text-[10px] font-semibold tracking-widest uppercase text-slate-500";
+
+  return (
+    <div className="rounded-2xl border border-white/[0.12] bg-white/[0.03] px-5 py-5 grid gap-4">
+      <div className="flex items-center justify-between">
+        <SectionLabel>Editar — oferta</SectionLabel>
+        {saveErr && <span className="text-[10px] text-red-400">Error al guardar</span>}
+      </div>
+
+      <div className="grid gap-3.5">
+        <div className="grid gap-1.5">
+          <label className={labelCls}>Tipo de oferta</label>
+          <input
+            type="text"
+            value={draft.offer_type}
+            onChange={(e) => setDraft((d) => ({ ...d, offer_type: e.target.value }))}
+            placeholder="Ej: Sitio web, Branding…"
+            className={inputCls}
+          />
+        </div>
+        <div className="grid gap-1.5">
+          <label className={labelCls}>Plan</label>
+          <select
+            value={draft.offer_plan}
+            onChange={(e) => setDraft((d) => ({ ...d, offer_plan: e.target.value }))}
+            className={`${inputCls} [color-scheme:dark]`}
+          >
+            <option value="">Sin definir</option>
+            <option value="base">Base</option>
+            <option value="premium">Premium</option>
+          </select>
+        </div>
+        <div className="grid gap-1.5">
+          <label className={labelCls}>Fase contratada</label>
+          <input
+            type="number"
+            min={1}
+            value={draft.contracted_phase}
+            onChange={(e) => setDraft((d) => ({ ...d, contracted_phase: e.target.value }))}
+            placeholder="Ej: 3"
+            className={`${inputCls} [color-scheme:dark]`}
+          />
+        </div>
+        <div className="grid gap-1.5">
+          <label className={labelCls}>Precio (S/)</label>
+          <input
+            type="number"
+            min={0}
+            step={0.01}
+            value={draft.offer_price}
+            onChange={(e) => setDraft((d) => ({ ...d, offer_price: e.target.value }))}
+            placeholder="0.00"
+            className={`${inputCls} [color-scheme:dark]`}
+          />
+        </div>
+        <div className="grid gap-1.5">
+          <label className={labelCls}>Costos externos (S/)</label>
+          <input
+            type="number"
+            min={0}
+            step={0.01}
+            value={draft.external_costs}
+            onChange={(e) => setDraft((d) => ({ ...d, external_costs: e.target.value }))}
+            placeholder="0.00"
+            className={`${inputCls} [color-scheme:dark]`}
+          />
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2 justify-end pt-1 border-t border-white/[0.07]">
+        <button
+          onClick={handleCancel}
+          className="px-3 py-1.5 rounded-lg text-xs text-slate-500 hover:text-slate-300 transition-colors"
+        >
+          Cancelar
+        </button>
+        <button
+          onClick={handleSave}
+          disabled={saving}
+          className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors
+                      ${saving
+                        ? "bg-white/[0.04] text-slate-600 border-white/[0.06] cursor-not-allowed"
+                        : "bg-sky-500/15 text-sky-300 border-sky-500/25 hover:bg-sky-500/25"
+                      }`}
+        >
+          {saving ? "Guardando…" : "Guardar"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 // ── Main component ─────────────────────────────────────────────────────────
 
 export default function ProjectDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const router = useRouter();
 
   const [project, setProject] = useState<Project | null>(null);
   const [diagnostic, setDiagnostic] = useState<DiagnosticSummary | null>(null);
@@ -571,6 +797,7 @@ export default function ProjectDetailPage() {
           id, name, description, project_status, progress,
           current_phase, current_task, next_step,
           start_date, due_date, results_date, notes,
+          offer_type, offer_plan, contracted_phase, offer_price, external_costs,
           clients(id, business_name),
           project_client_assets(id, label, is_received, sort_order, created_at),
           project_deliverables(id, label, done, sort_order, created_at)
@@ -605,6 +832,15 @@ export default function ProjectDetailPage() {
     ]);
 
     setLoading(false);
+    console.log("PROJECT_LOAD_DEBUG", {
+      error,
+      data,
+      diagData,
+      resourcesData,
+      checklistData,
+      nextStepsData,
+      projectId,
+    })
     if (error || !data) {
       setNotFound(true);
       return;
@@ -663,6 +899,16 @@ export default function ProjectDetailPage() {
     start_date: string | null;
     due_date: string | null;
     results_date: string | null;
+  }) {
+    setProject((p) => (p ? { ...p, ...patch } : p));
+  }
+
+  function handleOfferSave(patch: {
+    offer_type: string | null;
+    offer_plan: string | null;
+    contracted_phase: number | null;
+    offer_price: number | null;
+    external_costs: number | null;
   }) {
     setProject((p) => (p ? { ...p, ...patch } : p));
   }
@@ -732,31 +978,40 @@ export default function ProjectDetailPage() {
   // ── Render ──
 
   return (
-    <div className="max-w-4xl mx-auto">
+    <div className="max-w-2xl mx-auto">
       {/* Breadcrumb */}
-      <div className="mb-7">
-        <p className="text-xs font-semibold tracking-[0.2em] uppercase text-slate-500 mb-1">
-          Panel
-        </p>
-        <h1 className="text-2xl font-bold text-white leading-tight">
-          <button
-            onClick={() => router.push("/dashboard/proyectos")}
-            className="text-slate-500 font-normal hover:text-slate-300 transition-colors duration-150"
-          >
-            Proyectos
-          </button>
-          <span className="text-slate-700 mx-2 font-light select-none">/</span>
-          {project.name}
-        </h1>
-        {project.clients && (
-          <p className="mt-1 text-sm text-slate-500">
-            {project.clients.business_name}
+      <div className="mb-5 flex items-start justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold tracking-[0.2em] uppercase text-slate-500 mb-1">
+            Panel
           </p>
-        )}
+          <h1 className="text-2xl font-bold text-white leading-tight">
+            <Link
+              href="/dashboard/proyectos"
+              className="text-slate-500 font-normal hover:text-slate-300 transition-colors duration-150"
+            >
+              Proyectos
+            </Link>
+            <span className="text-slate-700 mx-2 font-light select-none">/</span>
+            {project.name}
+          </h1>
+          {project.clients && (
+            <p className="mt-1 text-sm text-slate-500">
+              {project.clients.business_name}
+            </p>
+          )}
+        </div>
+        <div className="shrink-0 pt-1">
+          <ProjectResourcesCard
+            compact
+            projectId={project.id}
+            initialResources={project.resources}
+          />
+        </div>
       </div>
 
-      {/* Estado + vistas hermanas */}
-      <div className="flex flex-wrap items-center gap-3 mb-5">
+      {/* Estado */}
+      <div className="mb-5">
         <select
           value={project.project_status}
           onChange={(e) => handleStatusChange(e.target.value)}
@@ -771,8 +1026,10 @@ export default function ProjectDetailPage() {
             </option>
           ))}
         </select>
+      </div>
 
-        <div className="flex items-center gap-1.5">
+      {/* Vistas hermanas */}
+      <div className="flex items-center gap-1.5 mb-7">
           <span className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-white/15
                            bg-white/[0.08] text-white">
             Proyecto
@@ -801,7 +1058,6 @@ export default function ProjectDetailPage() {
           >
             Ofertas
           </Link>
-        </div>
       </div>
 
       {/* Bloque operativo superior */}
@@ -826,6 +1082,12 @@ export default function ProjectDetailPage() {
             onNotesChange={handleNotesChange}
           />
 
+          {/* Diagnóstico — contexto estratégico compacto */}
+          <DiagnosticSummaryCard
+            diagnostic={diagnostic}
+            projectId={project.id}
+          />
+
           {/* Fechas */}
           <DatesCard
             projectId={project.id}
@@ -835,10 +1097,15 @@ export default function ProjectDetailPage() {
             onSave={handleDatesSave}
           />
 
-          {/* Diagnóstico — contexto estratégico compacto */}
-          <DiagnosticSummaryCard
-            diagnostic={diagnostic}
+          {/* Oferta */}
+          <OfferCard
             projectId={project.id}
+            offer_type={project.offer_type}
+            offer_plan={project.offer_plan}
+            contracted_phase={project.contracted_phase}
+            offer_price={project.offer_price}
+            external_costs={project.external_costs}
+            onSave={handleOfferSave}
           />
         </div>
 
@@ -850,22 +1117,16 @@ export default function ProjectDetailPage() {
             initialItems={project.checklist}
           />
 
-          {/* Activos pendientes  */}
-          <ProjectClientAssetsCard
-            projectId={project.id}
-            initialAssets={project.client_assets}
-          />
-
           {/* Entregables */}
           <ProjectDeliverablesCard
             projectId={project.id}
             initialDeliverables={project.deliverables}
           />
 
-          {/* Recursos del proyecto */}
-          <ProjectResourcesCard
+          {/* Activos pendientes  */}
+          <ProjectClientAssetsCard
             projectId={project.id}
-            initialResources={project.resources}
+            initialAssets={project.client_assets}
           />
         </div>
       </div>

@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 import Image from 'next/image'
+import Footer from '@/components/Footer'
 import { supabase } from '@/lib/supabase'
 import type { User } from '@supabase/supabase-js'
 
@@ -45,7 +47,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
 
           <Image
             src="/brand/logo-inkapixel.svg"
-            alt="InkaPixel Studio"
+alt="Volkra Studio"
             width={22}
             height={22}
             className="h-5 w-auto opacity-70"
@@ -55,6 +57,18 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
             <span className="text-xs text-slate-600 hidden sm:block truncate max-w-[180px]">
               {user?.email}
             </span>
+            <Link
+              href="/"
+              className="flex items-center gap-1.5 text-xs text-slate-500
+                         hover:text-white transition-colors duration-150"
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none"
+                   stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                <polyline points="9 22 9 12 15 12 15 22" />
+              </svg>
+              Ver sitio
+            </Link>
             <button
               onClick={handleSignOut}
               className="flex items-center gap-1.5 text-xs text-slate-500
@@ -78,6 +92,9 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
         {children}
       </main>
 
+      <Footer />
+
     </div>
   )
 }
+

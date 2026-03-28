@@ -1,112 +1,136 @@
-'use client'
+"use client"
 
-import { useEffect, useRef, useState } from 'react'
-import { useParams } from 'next/navigation'
-import Link from 'next/link'
-import { supabase } from '@/lib/supabase'
-
-// ── Types ──────────────────────────────────────────────────────────────────
+import { useEffect, useRef, useState } from "react"
+import { useParams } from "next/navigation"
+import Link from "next/link"
+import { supabase } from "@/lib/supabase"
 
 type ProjectBasic = {
-  id:   string
+  id: string
   name: string
 }
 
 type ProjectDiagnostic = {
-  id:               string
-  project_id:       string
-  status:           string
-  // Negocio
-  business_name:    string | null
-  business_type:    string | null
-  main_offer:       string | null
-  main_goal:        string | null
-  main_bottleneck:  string | null
-  // Captación
-  primary_channel:  string | null
-  best_channel:     string | null
-  uses_ads:         boolean
-  uses_crm:         boolean
-  // Ventas
-  sales_process:    string | null
-  response_time:    string | null
-  top_objections:   string | null
-  // Meta
-  created_at:       string
-  updated_at:       string
+  id: string
+  project_id: string
+  status: string
+  business_name: string | null
+  business_type: string | null
+  main_offer: string | null
+  main_goal: string | null
+  main_bottleneck: string | null
+  primary_channel: string | null
+  best_channel: string | null
+  uses_ads: boolean
+  uses_crm: boolean
+  sales_process: string | null
+  response_time: string | null
+  top_objections: string | null
+  created_at: string
+  updated_at: string
 }
 
 type EditDraft = {
-  status:           string
-  // Negocio
-  business_name:    string
-  business_type:    string
-  main_offer:       string
-  main_goal:        string
-  main_bottleneck:  string
-  // Captación
-  primary_channel:  string
-  best_channel:     string
-  uses_ads:         boolean
-  uses_crm:         boolean
-  // Ventas
-  sales_process:    string
-  response_time:    string
-  top_objections:   string
+  status: string
+  business_name: string
+  business_type: string
+  main_offer: string
+  main_goal: string
+  main_bottleneck: string
+  primary_channel: string
+  best_channel: string
+  uses_ads: boolean
+  uses_crm: boolean
+  sales_process: string
+  response_time: string
+  top_objections: string
 }
 
-type SaveStatus = 'idle' | 'saving' | 'saved' | 'error'
+type NegocioDraft = Pick<
+  EditDraft,
+  "status" | "business_name" | "business_type" | "main_offer" | "main_goal" | "main_bottleneck"
+>
 
-// ── Constants ──────────────────────────────────────────────────────────────
+type CaptacionDraft = Pick<
+  EditDraft,
+  "primary_channel" | "best_channel" | "uses_ads" | "uses_crm"
+>
+
+type VentasDraft = Pick<
+  EditDraft,
+  "sales_process" | "response_time" | "top_objections"
+>
+
+type SaveStatus = "idle" | "saving" | "saved" | "error"
 
 const SELECT_FIELDS = [
-  'id', 'project_id', 'status',
-  'business_name', 'business_type', 'main_offer', 'main_goal', 'main_bottleneck',
-  'primary_channel', 'best_channel', 'uses_ads', 'uses_crm',
-  'sales_process', 'response_time', 'top_objections',
-  'created_at', 'updated_at',
-].join(', ')
+  "id",
+  "project_id",
+  "status",
+  "business_name",
+  "business_type",
+  "main_offer",
+  "main_goal",
+  "main_bottleneck",
+  "primary_channel",
+  "best_channel",
+  "uses_ads",
+  "uses_crm",
+  "sales_process",
+  "response_time",
+  "top_objections",
+  "created_at",
+  "updated_at",
+].join(", ")
 
 const STATUS_OPTIONS: { value: string; label: string }[] = [
-  { value: 'draft',     label: 'Borrador'    },
-  { value: 'in_review', label: 'En revisión' },
-  { value: 'completed', label: 'Completado'  },
+  { value: "draft", label: "Borrador" },
+  { value: "in_review", label: "En revisión" },
+  { value: "completed", label: "Completado" },
 ]
 
 const STATUS_STYLES: Record<string, string> = {
-  draft:     'text-slate-400   bg-slate-400/10   border-slate-400/20',
-  in_review: 'text-sky-400     bg-sky-400/10     border-sky-400/20',
-  completed: 'text-emerald-400 bg-emerald-400/10 border-emerald-400/20',
+  draft: "text-slate-400 bg-slate-400/10 border-slate-400/20",
+  in_review: "text-sky-400 bg-sky-400/10 border-sky-400/20",
+  completed: "text-emerald-400 bg-emerald-400/10 border-emerald-400/20",
 }
 
 function getStatusLabel(value: string) {
-  return STATUS_OPTIONS.find(o => o.value === value)?.label ?? value
+  return STATUS_OPTIONS.find((o) => o.value === value)?.label ?? value
 }
 
-function buildDraft(diag: ProjectDiagnostic): EditDraft {
+function buildNegocioDraft(d: ProjectDiagnostic): NegocioDraft {
   return {
-    status:          diag.status,
-    business_name:   diag.business_name   ?? '',
-    business_type:   diag.business_type   ?? '',
-    main_offer:      diag.main_offer      ?? '',
-    main_goal:       diag.main_goal       ?? '',
-    main_bottleneck: diag.main_bottleneck ?? '',
-    primary_channel: diag.primary_channel ?? '',
-    best_channel:    diag.best_channel    ?? '',
-    uses_ads:        diag.uses_ads,
-    uses_crm:        diag.uses_crm,
-    sales_process:   diag.sales_process   ?? '',
-    response_time:   diag.response_time   ?? '',
-    top_objections:  diag.top_objections  ?? '',
+    status: d.status,
+    business_name: d.business_name ?? "",
+    business_type: d.business_type ?? "",
+    main_offer: d.main_offer ?? "",
+    main_goal: d.main_goal ?? "",
+    main_bottleneck: d.main_bottleneck ?? "",
   }
 }
 
-// ── UI helpers ─────────────────────────────────────────────────────────────
+function buildCaptacionDraft(d: ProjectDiagnostic): CaptacionDraft {
+  return {
+    primary_channel: d.primary_channel ?? "",
+    best_channel: d.best_channel ?? "",
+    uses_ads: d.uses_ads,
+    uses_crm: d.uses_crm,
+  }
+}
+
+function buildVentasDraft(d: ProjectDiagnostic): VentasDraft {
+  return {
+    sales_process: d.sales_process ?? "",
+    response_time: d.response_time ?? "",
+    top_objections: d.top_objections ?? "",
+  }
+}
 
 const inputCls =
-  'w-full bg-white/[0.03] border border-white/[0.08] rounded-lg px-3 py-2 text-sm ' +
-  'text-slate-200 placeholder:text-slate-600 outline-none ' +
-  'focus:border-white/20 focus:bg-white/[0.05] transition-colors'
+  "w-full bg-white/[0.03] border border-white/[0.08] rounded-lg px-3 py-2 text-sm " +
+  "text-slate-200 placeholder:text-slate-600 outline-none " +
+  "focus:border-white/20 focus:bg-white/[0.05] transition-colors"
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
@@ -124,8 +148,15 @@ function CardTitle({ children }: { children: React.ReactNode }) {
   )
 }
 
-function ReadField({ label, value }: { label: string; value: string | null | undefined }) {
+function ReadField({
+  label,
+  value,
+}: {
+  label: string
+  value: string | null | undefined
+}) {
   if (!value) return null
+
   return (
     <div className="grid gap-1">
       <SectionLabel>{label}</SectionLabel>
@@ -136,11 +167,14 @@ function ReadField({ label, value }: { label: string; value: string | null | und
 
 function BoolBadge({ value }: { value: boolean }) {
   return (
-    <span className={`text-xs font-medium px-2 py-0.5 rounded border
-      ${value
-        ? 'text-emerald-400 bg-emerald-400/10 border-emerald-400/20'
-        : 'text-slate-500  bg-slate-400/10   border-slate-400/15'}`}>
-      {value ? 'Sí' : 'No'}
+    <span
+      className={`text-xs font-medium px-2 py-0.5 rounded border ${
+        value
+          ? "text-emerald-400 bg-emerald-400/10 border-emerald-400/20"
+          : "text-slate-500 bg-slate-400/10 border-slate-400/15"
+      }`}
+    >
+      {value ? "Sí" : "No"}
     </span>
   )
 }
@@ -155,14 +189,19 @@ function ReadBoolField({ label, value }: { label: string; value: boolean }) {
 }
 
 function EditTextField({
-  label, name, value, onChange, multiline = false, rows = 3,
+  label,
+  name,
+  value,
+  onChange,
+  multiline = false,
+  rows = 3,
 }: {
-  label:    string
-  name:     string
-  value:    string
+  label: string
+  name: string
+  value: string
   onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => void
   multiline?: boolean
-  rows?:    number
+  rows?: number
 }) {
   return (
     <div className="grid gap-1.5">
@@ -176,30 +215,43 @@ function EditTextField({
           className={`${inputCls} resize-none`}
         />
       ) : (
-        <input type="text" name={name} value={value} onChange={onChange} className={inputCls} />
+        <input
+          type="text"
+          name={name}
+          value={value}
+          onChange={onChange}
+          className={inputCls}
+        />
       )}
     </div>
   )
 }
 
 function EditBoolField({
-  label, name, value, onChange,
+  label,
+  name,
+  value,
+  onChange,
 }: {
-  label:    string
-  name:     string
-  value:    boolean
+  label: string
+  name: string
+  value: boolean
   onChange: (name: string, val: boolean) => void
 }) {
   return (
     <div className="grid gap-1.5">
       <SectionLabel>{label}</SectionLabel>
       <select
-        value={value ? 'true' : 'false'}
-        onChange={e => onChange(name, e.target.value === 'true')}
+        value={value ? "true" : "false"}
+        onChange={(e) => onChange(name, e.target.value === "true")}
         className={`${inputCls} appearance-none cursor-pointer`}
       >
-        <option value="false" className="bg-[#0d0d17] text-slate-200">No</option>
-        <option value="true"  className="bg-[#0d0d17] text-slate-200">Sí</option>
+        <option value="false" className="bg-[#0d0d17] text-slate-200">
+          No
+        </option>
+        <option value="true" className="bg-[#0d0d17] text-slate-200">
+          Sí
+        </option>
       </select>
     </div>
   )
@@ -209,129 +261,257 @@ function EmptyCardHint() {
   return <p className="text-slate-700 text-xs">Sin datos aún.</p>
 }
 
-// ── Main component ─────────────────────────────────────────────────────────
-
 export default function DiagnosticoPage() {
   const { id } = useParams<{ id: string }>()
 
-  const [project,    setProject]    = useState<ProjectBasic | null>(null)
+  const [project, setProject] = useState<ProjectBasic | null>(null)
   const [diagnostic, setDiagnostic] = useState<ProjectDiagnostic | null>(null)
-  const [loading,    setLoading]    = useState(true)
-  const [notFound,   setNotFound]   = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [notFound, setNotFound] = useState(false)
 
-  const [editing,    setEditing]    = useState(false)
-  const [creating,   setCreating]   = useState(false)
-  const [draft,      setDraft]      = useState<EditDraft | null>(null)
-  const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle')
+  const [creating, setCreating] = useState(false)
+
+  const [editingNegocio, setEditingNegocio] = useState(false)
+  const [draftNegocio, setDraftNegocio] = useState<NegocioDraft | null>(null)
+  const [saveNegocio, setSaveNegocio] = useState<SaveStatus>("idle")
+
+  const [editingCaptacion, setEditingCaptacion] = useState(false)
+  const [draftCaptacion, setDraftCaptacion] = useState<CaptacionDraft | null>(null)
+  const [saveCaptacion, setSaveCaptacion] = useState<SaveStatus>("idle")
+
+  const [editingVentas, setEditingVentas] = useState(false)
+  const [draftVentas, setDraftVentas] = useState<VentasDraft | null>(null)
+  const [saveVentas, setSaveVentas] = useState<SaveStatus>("idle")
+
   const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
     if (id) load(id)
-    return () => { if (savedTimerRef.current) clearTimeout(savedTimerRef.current) }
-  }, [id])
 
-  // ── Data fetching ──
+    return () => {
+      if (savedTimerRef.current) clearTimeout(savedTimerRef.current)
+    }
+  }, [id])
 
   async function load(projectId: string) {
     setLoading(true)
+    setNotFound(false)
 
     const { data: proj, error: projErr } = await supabase
-      .from('projects')
-      .select('id, name')
-      .eq('id', projectId)
+      .from("projects")
+      .select("id, name")
+      .eq("id", projectId)
       .single()
 
-    if (projErr || !proj) { setLoading(false); setNotFound(true); return }
+    if (projErr || !proj) {
+      setLoading(false)
+      setNotFound(true)
+      return
+    }
+
     setProject(proj)
 
-    const { data: diag } = await supabase
-      .from('project_diagnostics')
+    const { data: diag, error: diagError } = await supabase
+      .from("project_diagnostics")
       .select(SELECT_FIELDS)
-      .eq('project_id', projectId)
+      .eq("project_id", projectId)
       .maybeSingle()
 
-    setDiagnostic(diag ?? null)
+    if (diagError) {
+      console.error("Error loading diagnostic:", diagError)
+    }
+
+    setDiagnostic((diag as ProjectDiagnostic | null) ?? null)
     setLoading(false)
   }
 
-  // ── Handlers ──
-
   async function handleCreate() {
     if (!project) return
+
     setCreating(true)
+
     const { data, error } = await supabase
-      .from('project_diagnostics')
-      .insert({ project_id: project.id, status: 'draft' })
+      .from("project_diagnostics")
+      .insert({ project_id: project.id, status: "draft" })
       .select(SELECT_FIELDS)
       .single()
+
     setCreating(false)
+
     if (error || !data) return
-    setDiagnostic(data as ProjectDiagnostic)
-    setDraft(buildDraft(data as ProjectDiagnostic))
-    setEditing(true)
+
+    const createdDiagnostic = data as unknown as ProjectDiagnostic
+    setDiagnostic(createdDiagnostic)
+    setDraftNegocio(buildNegocioDraft(createdDiagnostic))
+    setEditingNegocio(true)
   }
 
-  function handleEdit() {
+  function handleEditNegocio() {
     if (!diagnostic) return
-    setDraft(buildDraft(diagnostic))
-    setSaveStatus('idle')
-    setEditing(true)
+    setDraftNegocio(buildNegocioDraft(diagnostic))
+    setSaveNegocio("idle")
+    setEditingNegocio(true)
   }
 
-  function handleCancel() {
-    setEditing(false)
-    setDraft(null)
-    setSaveStatus('idle')
+  function handleCancelNegocio() {
+    setEditingNegocio(false)
+    setDraftNegocio(null)
+    setSaveNegocio("idle")
   }
 
-  function handleTextChange(e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) {
+  function changeNegocio(
+    e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>
+  ) {
     const { name, value } = e.target
-    setDraft(prev => prev ? { ...prev, [name]: value } : prev)
+    setDraftNegocio((prev) =>
+      prev ? ({ ...prev, [name]: value } as NegocioDraft) : prev
+    )
   }
 
-  function handleBoolChange(name: string, value: boolean) {
-    setDraft(prev => prev ? { ...prev, [name]: value } : prev)
-  }
+  async function handleSaveNegocio() {
+    if (!diagnostic || !draftNegocio) return
 
-  async function handleSave() {
-    if (!diagnostic || !draft) return
-    setSaveStatus('saving')
+    setSaveNegocio("saving")
 
     const { data, error } = await supabase
-      .from('project_diagnostics')
+      .from("project_diagnostics")
       .update({
-        status:           draft.status,
-        // Negocio
-        business_name:    draft.business_name   || null,
-        business_type:    draft.business_type   || null,
-        main_offer:       draft.main_offer       || null,
-        main_goal:        draft.main_goal        || null,
-        main_bottleneck:  draft.main_bottleneck  || null,
-        // Captación
-        primary_channel:  draft.primary_channel  || null,
-        best_channel:     draft.best_channel     || null,
-        uses_ads:         draft.uses_ads,
-        uses_crm:         draft.uses_crm,
-        // Ventas
-        sales_process:    draft.sales_process    || null,
-        response_time:    draft.response_time    || null,
-        top_objections:   draft.top_objections   || null,
-        updated_at:       new Date().toISOString(),
+        status: draftNegocio.status,
+        business_name: draftNegocio.business_name || null,
+        business_type: draftNegocio.business_type || null,
+        main_offer: draftNegocio.main_offer || null,
+        main_goal: draftNegocio.main_goal || null,
+        main_bottleneck: draftNegocio.main_bottleneck || null,
+        updated_at: new Date().toISOString(),
       })
-      .eq('id', diagnostic.id)
+      .eq("id", diagnostic.id)
       .select(SELECT_FIELDS)
       .single()
 
-    if (error || !data) { setSaveStatus('error'); return }
+    if (error || !data) {
+      setSaveNegocio("error")
+      return
+    }
 
-    setDiagnostic(data as ProjectDiagnostic)
-    setEditing(false)
-    setDraft(null)
-    setSaveStatus('saved')
-    savedTimerRef.current = setTimeout(() => setSaveStatus('idle'), 2500)
+    setDiagnostic(data as unknown as ProjectDiagnostic)
+    setEditingNegocio(false)
+    setDraftNegocio(null)
+    setSaveNegocio("saved")
+
+    if (savedTimerRef.current) clearTimeout(savedTimerRef.current)
+    savedTimerRef.current = setTimeout(() => setSaveNegocio("idle"), 2500)
   }
 
-  // ── Loading / error states ──
+  function handleEditCaptacion() {
+    if (!diagnostic) return
+    setDraftCaptacion(buildCaptacionDraft(diagnostic))
+    setSaveCaptacion("idle")
+    setEditingCaptacion(true)
+  }
+
+  function handleCancelCaptacion() {
+    setEditingCaptacion(false)
+    setDraftCaptacion(null)
+    setSaveCaptacion("idle")
+  }
+
+  function changeCaptacion(
+    e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
+  ) {
+    const { name, value } = e.target
+    setDraftCaptacion((prev) =>
+      prev ? ({ ...prev, [name]: value } as CaptacionDraft) : prev
+    )
+  }
+
+  function changeCaptacionBool(name: string, value: boolean) {
+    setDraftCaptacion((prev) => (prev ? { ...prev, [name]: value } : prev))
+  }
+
+  async function handleSaveCaptacion() {
+    if (!diagnostic || !draftCaptacion) return
+
+    setSaveCaptacion("saving")
+
+    const { data, error } = await supabase
+      .from("project_diagnostics")
+      .update({
+        primary_channel: draftCaptacion.primary_channel || null,
+        best_channel: draftCaptacion.best_channel || null,
+        uses_ads: draftCaptacion.uses_ads,
+        uses_crm: draftCaptacion.uses_crm,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", diagnostic.id)
+      .select(SELECT_FIELDS)
+      .single()
+
+    if (error || !data) {
+      setSaveCaptacion("error")
+      return
+    }
+
+    setDiagnostic(data as unknown as ProjectDiagnostic)
+    setEditingCaptacion(false)
+    setDraftCaptacion(null)
+    setSaveCaptacion("saved")
+
+    if (savedTimerRef.current) clearTimeout(savedTimerRef.current)
+    savedTimerRef.current = setTimeout(() => setSaveCaptacion("idle"), 2500)
+  }
+
+  function handleEditVentas() {
+    if (!diagnostic) return
+    setDraftVentas(buildVentasDraft(diagnostic))
+    setSaveVentas("idle")
+    setEditingVentas(true)
+  }
+
+  function handleCancelVentas() {
+    setEditingVentas(false)
+    setDraftVentas(null)
+    setSaveVentas("idle")
+  }
+
+  function changeVentas(
+    e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
+  ) {
+    const { name, value } = e.target
+    setDraftVentas((prev) =>
+      prev ? ({ ...prev, [name]: value } as VentasDraft) : prev
+    )
+  }
+
+  async function handleSaveVentas() {
+    if (!diagnostic || !draftVentas) return
+
+    setSaveVentas("saving")
+
+    const { data, error } = await supabase
+      .from("project_diagnostics")
+      .update({
+        sales_process: draftVentas.sales_process || null,
+        response_time: draftVentas.response_time || null,
+        top_objections: draftVentas.top_objections || null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", diagnostic.id)
+      .select(SELECT_FIELDS)
+      .single()
+
+    if (error || !data) {
+      setSaveVentas("error")
+      return
+    }
+
+    setDiagnostic(data as unknown as ProjectDiagnostic)
+    setEditingVentas(false)
+    setDraftVentas(null)
+    setSaveVentas("saved")
+
+    if (savedTimerRef.current) clearTimeout(savedTimerRef.current)
+    savedTimerRef.current = setTimeout(() => setSaveVentas("idle"), 2500)
+  }
 
   if (loading) {
     return (
@@ -345,32 +525,37 @@ export default function DiagnosticoPage() {
     return (
       <div className="flex flex-col items-center justify-center min-h-[40vh] gap-4">
         <p className="text-slate-400 text-sm">Proyecto no encontrado.</p>
-        <Link href="/dashboard/proyectos"
-          className="text-xs text-slate-500 underline underline-offset-4 hover:text-white transition-colors">
+        <Link
+          href="/dashboard/proyectos"
+          className="text-xs text-slate-500 underline underline-offset-4 hover:text-white transition-colors"
+        >
           Volver a proyectos
         </Link>
       </div>
     )
   }
 
-  const currentStatusCls = STATUS_STYLES[diagnostic?.status ?? ''] ?? STATUS_STYLES.draft
-
-  // ── Render ──
+  const currentStatusCls =
+    STATUS_STYLES[diagnostic?.status ?? ""] ?? STATUS_STYLES.draft
 
   return (
     <div className="max-w-2xl mx-auto">
-
-      {/* Breadcrumb */}
       <div className="mb-5">
-        <p className="text-xs font-semibold tracking-[0.2em] uppercase text-slate-500 mb-1">Panel</p>
+        <p className="text-xs font-semibold tracking-[0.2em] uppercase text-slate-500 mb-1">
+          Panel
+        </p>
         <h1 className="text-2xl font-bold text-white leading-tight">
-          <Link href="/dashboard/proyectos"
-            className="text-slate-500 font-normal hover:text-slate-300 transition-colors duration-150">
+          <Link
+            href="/dashboard/proyectos"
+            className="text-slate-500 font-normal hover:text-slate-300 transition-colors duration-150"
+          >
             Proyectos
           </Link>
           <span className="text-slate-700 mx-2 font-light select-none">/</span>
-          <Link href={`/dashboard/proyectos/${project.id}`}
-            className="text-slate-400 font-normal hover:text-slate-200 transition-colors duration-150">
+          <Link
+            href={`/dashboard/proyectos/${project.id}`}
+            className="text-slate-500 font-normal hover:text-slate-300 transition-colors duration-150"
+          >
             {project.name}
           </Link>
           <span className="text-slate-700 mx-2 font-light select-none">/</span>
@@ -378,221 +563,373 @@ export default function DiagnosticoPage() {
         </h1>
       </div>
 
-      {/* Vistas hermanas */}
       <div className="flex items-center gap-1.5 mb-7">
         <Link
           href={`/dashboard/proyectos/${project.id}`}
-          className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-white/10
-                     bg-white/[0.04] text-slate-400 hover:bg-white/[0.08] hover:text-white
-                     transition-all duration-150"
+          className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-slate-400 hover:bg-white/[0.08] hover:text-white transition-all duration-150"
         >
           Proyecto
         </Link>
-        <span className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-white/15
-                         bg-white/[0.08] text-white">
+        <span className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-white/15 bg-white/[0.08] text-white">
           Diagnóstico
         </span>
         <Link
           href={`/dashboard/proyectos/${project.id}/ruta`}
-          className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-white/10
-                     bg-white/[0.04] text-slate-400 hover:bg-white/[0.08] hover:text-white
-                     transition-all duration-150"
+          className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-slate-400 hover:bg-white/[0.08] hover:text-white transition-all duration-150"
         >
           Ruta
         </Link>
         <Link
           href={`/dashboard/proyectos/${project.id}/ofertas`}
-          className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-white/10
-                     bg-white/[0.04] text-slate-400 hover:bg-white/[0.08] hover:text-white
-                     transition-all duration-150"
+          className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-slate-400 hover:bg-white/[0.08] hover:text-white transition-all duration-150"
         >
           Ofertas
         </Link>
       </div>
 
-      {/* ── Sin diagnóstico ── */}
       {!diagnostic && (
-        <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] px-6 py-10
-                        flex flex-col items-center gap-4">
-          <p className="text-slate-400 text-sm">Aún no hay diagnóstico para este proyecto.</p>
+        <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] px-6 py-10 flex flex-col items-center gap-4">
+          <p className="text-slate-400 text-sm">
+            Aún no hay diagnóstico para este proyecto.
+          </p>
           <button
             onClick={handleCreate}
             disabled={creating}
-            className="text-xs font-semibold px-4 py-2 rounded-lg border border-white/10
-                       bg-white/[0.04] text-slate-300 hover:bg-white/[0.08] hover:text-white
-                       disabled:opacity-40 transition-all duration-150"
+            className="text-xs font-semibold px-4 py-2 rounded-lg border border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/[0.08] hover:text-white disabled:opacity-40 transition-all duration-150"
           >
-            {creating ? 'Creando…' : 'Crear diagnóstico'}
+            {creating ? "Creando…" : "Crear diagnóstico"}
           </button>
         </div>
       )}
 
-      {/* ── Con diagnóstico ── */}
       {diagnostic && (
         <div className="flex flex-col gap-5">
-
-          {/* Cabecera: estado + acciones */}
-          <div className="flex items-center justify-between">
-            {!editing
-              ? <span className={`border rounded-full text-xs font-semibold px-3 py-1 ${currentStatusCls}`}>
-                  {getStatusLabel(diagnostic.status)}
-                </span>
-              : <div />
-            }
-
-            <div className="flex items-center gap-2">
-              {saveStatus === 'saved' && (
-                <span className="text-xs text-emerald-500 select-none">Guardado</span>
-              )}
-              {saveStatus === 'error' && (
-                <span className="text-xs text-red-400 select-none">Error al guardar</span>
-              )}
-              {!editing ? (
-                <button onClick={handleEdit}
-                  className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-white/10
-                             bg-white/[0.04] text-slate-400 hover:bg-white/[0.08] hover:text-white
-                             transition-all duration-150">
-                  Editar
-                </button>
-              ) : (
-                <>
-                  <button onClick={handleCancel} disabled={saveStatus === 'saving'}
-                    className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-white/10
-                               bg-transparent text-slate-500 hover:text-slate-300
-                               disabled:opacity-40 transition-all duration-150">
-                    Cancelar
-                  </button>
-                  <button onClick={handleSave} disabled={saveStatus === 'saving'}
-                    className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-white/10
-                               bg-white/[0.06] text-slate-200 hover:bg-white/[0.12] hover:text-white
-                               disabled:opacity-40 transition-all duration-150">
-                    {saveStatus === 'saving' ? 'Guardando…' : 'Guardar'}
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-
-          {/* ═══════════════════════════════════════
-              Card 1 — Negocio
-          ═══════════════════════════════════════ */}
           <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] px-5 py-5 grid gap-5">
-            <CardTitle>Negocio</CardTitle>
+            <div className="flex items-center justify-between">
+              <CardTitle>Negocio</CardTitle>
+              <div className="flex items-center gap-2">
+                {saveNegocio === "saved" && (
+                  <span className="text-xs text-emerald-500 select-none">
+                    Guardado
+                  </span>
+                )}
+                {saveNegocio === "error" && (
+                  <span className="text-xs text-red-400 select-none">
+                    Error al guardar
+                  </span>
+                )}
+                {!editingNegocio ? (
+                  <button
+                    onClick={handleEditNegocio}
+                    className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-slate-400 hover:bg-white/[0.08] hover:text-white transition-all duration-150"
+                  >
+                    Editar
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      onClick={handleCancelNegocio}
+                      disabled={saveNegocio === "saving"}
+                      className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-white/10 bg-transparent text-slate-500 hover:text-slate-300 disabled:opacity-40 transition-all duration-150"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      onClick={handleSaveNegocio}
+                      disabled={saveNegocio === "saving"}
+                      className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-white/10 bg-white/[0.06] text-slate-200 hover:bg-white/[0.12] hover:text-white disabled:opacity-40 transition-all duration-150"
+                    >
+                      {saveNegocio === "saving" ? "Guardando…" : "Guardar"}
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
 
-            {!editing && (
+            {!editingNegocio && (
               <>
-                {/* Estado como campo de lectura cuando no editamos */}
                 <div className="grid gap-1">
                   <SectionLabel>Estado</SectionLabel>
-                  <span className={`self-start border rounded-full text-xs font-semibold px-3 py-1 ${currentStatusCls}`}>
+                  <span
+                    className={`self-start border rounded-full text-xs font-semibold px-3 py-1 ${currentStatusCls}`}
+                  >
                     {getStatusLabel(diagnostic.status)}
                   </span>
                 </div>
-                <ReadField label="Nombre del negocio"  value={diagnostic.business_name} />
-                <ReadField label="Tipo de negocio"     value={diagnostic.business_type} />
-                <ReadField label="Oferta principal"    value={diagnostic.main_offer} />
-                <ReadField label="Objetivo principal"  value={diagnostic.main_goal} />
-                <ReadField label="Principal cuello de botella" value={diagnostic.main_bottleneck} />
-                {!diagnostic.business_name && !diagnostic.business_type &&
-                 !diagnostic.main_offer && !diagnostic.main_goal && !diagnostic.main_bottleneck && (
-                  <EmptyCardHint />
-                )}
+                <ReadField
+                  label="Nombre del negocio"
+                  value={diagnostic.business_name}
+                />
+                <ReadField
+                  label="Tipo de negocio"
+                  value={diagnostic.business_type}
+                />
+                <ReadField
+                  label="Oferta principal"
+                  value={diagnostic.main_offer}
+                />
+                <ReadField
+                  label="Objetivo principal"
+                  value={diagnostic.main_goal}
+                />
+                <ReadField
+                  label="Principal cuello de botella"
+                  value={diagnostic.main_bottleneck}
+                />
+                {!diagnostic.business_name &&
+                  !diagnostic.business_type &&
+                  !diagnostic.main_offer &&
+                  !diagnostic.main_goal &&
+                  !diagnostic.main_bottleneck && <EmptyCardHint />}
               </>
             )}
 
-            {editing && draft && (
+            {editingNegocio && draftNegocio && (
               <>
                 <div className="grid gap-1.5">
                   <SectionLabel>Estado</SectionLabel>
-                  <select name="status" value={draft.status} onChange={handleTextChange}
-                    className={`${inputCls} appearance-none cursor-pointer`}>
-                    {STATUS_OPTIONS.map(o => (
-                      <option key={o.value} value={o.value} className="bg-[#0d0d17] text-slate-200">
+                  <select
+                    name="status"
+                    value={draftNegocio.status}
+                    onChange={changeNegocio}
+                    className={`${inputCls} appearance-none cursor-pointer`}
+                  >
+                    {STATUS_OPTIONS.map((o) => (
+                      <option
+                        key={o.value}
+                        value={o.value}
+                        className="bg-[#0d0d17] text-slate-200"
+                      >
                         {o.label}
                       </option>
                     ))}
                   </select>
                 </div>
-                <EditTextField label="Nombre del negocio" name="business_name"
-                  value={draft.business_name} onChange={handleTextChange} />
-                <EditTextField label="Tipo de negocio"    name="business_type"
-                  value={draft.business_type} onChange={handleTextChange} />
-                <EditTextField label="Oferta principal"   name="main_offer"
-                  value={draft.main_offer} onChange={handleTextChange} multiline />
-                <EditTextField label="Objetivo principal" name="main_goal"
-                  value={draft.main_goal} onChange={handleTextChange} multiline />
-                <EditTextField label="Principal cuello de botella" name="main_bottleneck"
-                  value={draft.main_bottleneck} onChange={handleTextChange} multiline />
+
+                <EditTextField
+                  label="Nombre del negocio"
+                  name="business_name"
+                  value={draftNegocio.business_name}
+                  onChange={changeNegocio}
+                />
+                <EditTextField
+                  label="Tipo de negocio"
+                  name="business_type"
+                  value={draftNegocio.business_type}
+                  onChange={changeNegocio}
+                />
+                <EditTextField
+                  label="Oferta principal"
+                  name="main_offer"
+                  value={draftNegocio.main_offer}
+                  onChange={changeNegocio}
+                  multiline
+                />
+                <EditTextField
+                  label="Objetivo principal"
+                  name="main_goal"
+                  value={draftNegocio.main_goal}
+                  onChange={changeNegocio}
+                  multiline
+                />
+                <EditTextField
+                  label="Principal cuello de botella"
+                  name="main_bottleneck"
+                  value={draftNegocio.main_bottleneck}
+                  onChange={changeNegocio}
+                  multiline
+                />
               </>
             )}
           </div>
 
-          {/* ═══════════════════════════════════════
-              Card 2 — Captación
-          ═══════════════════════════════════════ */}
           <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] px-5 py-5 grid gap-5">
-            <CardTitle>Captación</CardTitle>
-
-            {!editing && (
-              <>
-                <ReadField label="Canal principal"      value={diagnostic.primary_channel} />
-                <ReadField label="Canal más efectivo"   value={diagnostic.best_channel} />
-                <ReadBoolField label="Publicidad pagada (Ads)" value={diagnostic.uses_ads} />
-                <ReadBoolField label="Usa CRM"                 value={diagnostic.uses_crm} />
-                {!diagnostic.primary_channel && !diagnostic.best_channel &&
-                 !diagnostic.uses_ads && !diagnostic.uses_crm && (
-                  <EmptyCardHint />
+            <div className="flex items-center justify-between">
+              <CardTitle>Captación</CardTitle>
+              <div className="flex items-center gap-2">
+                {saveCaptacion === "saved" && (
+                  <span className="text-xs text-emerald-500 select-none">
+                    Guardado
+                  </span>
                 )}
+                {saveCaptacion === "error" && (
+                  <span className="text-xs text-red-400 select-none">
+                    Error al guardar
+                  </span>
+                )}
+                {!editingCaptacion ? (
+                  <button
+                    onClick={handleEditCaptacion}
+                    className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-slate-400 hover:bg-white/[0.08] hover:text-white transition-all duration-150"
+                  >
+                    Editar
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      onClick={handleCancelCaptacion}
+                      disabled={saveCaptacion === "saving"}
+                      className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-white/10 bg-transparent text-slate-500 hover:text-slate-300 disabled:opacity-40 transition-all duration-150"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      onClick={handleSaveCaptacion}
+                      disabled={saveCaptacion === "saving"}
+                      className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-white/10 bg-white/[0.06] text-slate-200 hover:bg-white/[0.12] hover:text-white disabled:opacity-40 transition-all duration-150"
+                    >
+                      {saveCaptacion === "saving" ? "Guardando…" : "Guardar"}
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {!editingCaptacion && (
+              <>
+                <ReadField
+                  label="Canal principal"
+                  value={diagnostic.primary_channel}
+                />
+                <ReadField
+                  label="Canal más efectivo"
+                  value={diagnostic.best_channel}
+                />
+                <ReadBoolField
+                  label="Publicidad pagada (Ads)"
+                  value={diagnostic.uses_ads}
+                />
+                <ReadBoolField
+                  label="Usa CRM"
+                  value={diagnostic.uses_crm}
+                />
+                {!diagnostic.primary_channel &&
+                  !diagnostic.best_channel &&
+                  !diagnostic.uses_ads &&
+                  !diagnostic.uses_crm && <EmptyCardHint />}
               </>
             )}
 
-            {editing && draft && (
+            {editingCaptacion && draftCaptacion && (
               <>
-                <EditTextField label="Canal principal"    name="primary_channel"
-                  value={draft.primary_channel} onChange={handleTextChange} />
-                <EditTextField label="Canal más efectivo" name="best_channel"
-                  value={draft.best_channel} onChange={handleTextChange} />
-                <EditBoolField label="Publicidad pagada (Ads)" name="uses_ads"
-                  value={draft.uses_ads} onChange={handleBoolChange} />
-                <EditBoolField label="Usa CRM" name="uses_crm"
-                  value={draft.uses_crm} onChange={handleBoolChange} />
+                <EditTextField
+                  label="Canal principal"
+                  name="primary_channel"
+                  value={draftCaptacion.primary_channel}
+                  onChange={changeCaptacion}
+                />
+                <EditTextField
+                  label="Canal más efectivo"
+                  name="best_channel"
+                  value={draftCaptacion.best_channel}
+                  onChange={changeCaptacion}
+                />
+                <EditBoolField
+                  label="Publicidad pagada (Ads)"
+                  name="uses_ads"
+                  value={draftCaptacion.uses_ads}
+                  onChange={changeCaptacionBool}
+                />
+                <EditBoolField
+                  label="Usa CRM"
+                  name="uses_crm"
+                  value={draftCaptacion.uses_crm}
+                  onChange={changeCaptacionBool}
+                />
               </>
             )}
           </div>
 
-          {/* ═══════════════════════════════════════
-              Card 3 — Ventas
-          ═══════════════════════════════════════ */}
           <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] px-5 py-5 grid gap-5">
-            <CardTitle>Ventas</CardTitle>
-
-            {!editing && (
-              <>
-                <ReadField label="Proceso de ventas"       value={diagnostic.sales_process} />
-                <ReadField label="Tiempo de respuesta"     value={diagnostic.response_time} />
-                <ReadField label="Principales objeciones"  value={diagnostic.top_objections} />
-                {!diagnostic.sales_process && !diagnostic.response_time &&
-                 !diagnostic.top_objections && (
-                  <EmptyCardHint />
+            <div className="flex items-center justify-between">
+              <CardTitle>Ventas</CardTitle>
+              <div className="flex items-center gap-2">
+                {saveVentas === "saved" && (
+                  <span className="text-xs text-emerald-500 select-none">
+                    Guardado
+                  </span>
                 )}
+                {saveVentas === "error" && (
+                  <span className="text-xs text-red-400 select-none">
+                    Error al guardar
+                  </span>
+                )}
+                {!editingVentas ? (
+                  <button
+                    onClick={handleEditVentas}
+                    className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-slate-400 hover:bg-white/[0.08] hover:text-white transition-all duration-150"
+                  >
+                    Editar
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      onClick={handleCancelVentas}
+                      disabled={saveVentas === "saving"}
+                      className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-white/10 bg-transparent text-slate-500 hover:text-slate-300 disabled:opacity-40 transition-all duration-150"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      onClick={handleSaveVentas}
+                      disabled={saveVentas === "saving"}
+                      className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-white/10 bg-white/[0.06] text-slate-200 hover:bg-white/[0.12] hover:text-white disabled:opacity-40 transition-all duration-150"
+                    >
+                      {saveVentas === "saving" ? "Guardando…" : "Guardar"}
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {!editingVentas && (
+              <>
+                <ReadField
+                  label="Proceso de ventas"
+                  value={diagnostic.sales_process}
+                />
+                <ReadField
+                  label="Tiempo de respuesta"
+                  value={diagnostic.response_time}
+                />
+                <ReadField
+                  label="Principales objeciones"
+                  value={diagnostic.top_objections}
+                />
+                {!diagnostic.sales_process &&
+                  !diagnostic.response_time &&
+                  !diagnostic.top_objections && <EmptyCardHint />}
               </>
             )}
 
-            {editing && draft && (
+            {editingVentas && draftVentas && (
               <>
-                <EditTextField label="Proceso de ventas"      name="sales_process"
-                  value={draft.sales_process} onChange={handleTextChange} multiline />
-                <EditTextField label="Tiempo de respuesta"    name="response_time"
-                  value={draft.response_time} onChange={handleTextChange} />
-                <EditTextField label="Principales objeciones" name="top_objections"
-                  value={draft.top_objections} onChange={handleTextChange} multiline rows={4} />
+                <EditTextField
+                  label="Proceso de ventas"
+                  name="sales_process"
+                  value={draftVentas.sales_process}
+                  onChange={changeVentas}
+                  multiline
+                />
+                <EditTextField
+                  label="Tiempo de respuesta"
+                  name="response_time"
+                  value={draftVentas.response_time}
+                  onChange={changeVentas}
+                />
+                <EditTextField
+                  label="Principales objeciones"
+                  name="top_objections"
+                  value={draftVentas.top_objections}
+                  onChange={changeVentas}
+                  multiline
+                  rows={4}
+                />
               </>
             )}
           </div>
-
         </div>
       )}
-
     </div>
   )
 }

@@ -101,7 +101,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         .eq('is_active', true)
         .maybeSingle()
 
-      if (access?.role === 'client') {
+      if (access?.role === 'client' || access?.role === 'partner') {
         router.replace('/portal')
         return
       }
@@ -141,13 +141,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       >
         <Image
           src="/brand/logo-inkapixel.svg"
-          alt="InkaPixel Studio"
+alt="Volkra Studio"
           width={24}
           height={24}
           className="h-6 w-auto"
         />
         <span className="text-sm font-bold text-white tracking-tight">
-          InkaPixel
+          Volkra
         </span>
       </Link>
 

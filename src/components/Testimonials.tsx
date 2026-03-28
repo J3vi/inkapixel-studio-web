@@ -1,195 +1,183 @@
-// src/components/Testimonials.tsx
 'use client'
 
 import { motion } from 'framer-motion'
 
-const PROJECTS = [
+type ImplementationBlock = {
+  title: string
+  description: string
+  icon: JSX.Element
+}
+
+const IMPLEMENTATION_BLOCKS: ImplementationBlock[] = [
   {
-    sector: 'Cliente A',
-    scope: 'Tienda online + identidad visual',
-    status: 'En producción',
-    live: true,
+    title: 'Web o landing',
+    description: 'Base digital para presentar tu oferta con claridad, alinear mensaje comercial y facilitar el primer contacto.',
+    icon: (
+      <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <rect x="3" y="3" width="18" height="14" rx="2" />
+        <path d="M3 9h18" />
+        <path d="M7 9h1" />
+        <path d="M11 9h1" />
+      </svg>
+    ),
   },
   {
-    sector: 'Cliente B',
-    scope: 'Web corporativa + sistema de marca',
-    status: 'Fase final',
-    live: true,
+    title: 'Captación de leads',
+    description: 'Formularios y puntos de entrada conectados a un flujo ordenado para transformar interés en oportunidades reales.',
+    icon: (
+      <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <path d="M20 14.66V20a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h5.34" />
+        <polygon points="18 2 22 6 12 16 8 12 4 14 12 22 20 14" />
+      </svg>
+    ),
   },
   {
-    sector: 'Cliente C',
-    scope: 'Catálogo digital + branding',
-    status: 'En desarrollo',
-    live: false,
+    title: 'Seguimiento comercial',
+    description: 'Estructura para registrar conversaciones, priorizar contactos y sostener continuidad sin depender de memoria o planillas aisladas.',
+    icon: (
+      <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <rect x="3" y="3" width="18" height="18" rx="2" />
+        <line x1="9" y1="9" x2="21" y2="9" />
+        <line x1="9" y1="15" x2="21" y2="15" />
+        <line x1="9" y1="21" x2="14" y2="21" />
+      </svg>
+    ),
   },
   {
-    sector: 'Cliente D',
-    scope: 'Landing + arquitectura visual',
-    status: 'Lanzamiento próximo',
-    live: false,
+    title: 'Automatización operativa',
+    description: 'Secuencias para tareas repetitivas, avisos internos y validaciones básicas que reducen fricción en la operación diaria.',
+    icon: (
+      <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <circle cx="12" cy="12" r="3" />
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82z" />
+      </svg>
+    ),
   },
   {
-    sector: 'Cliente E',
-    scope: 'Identidad + presencia web',
-    status: 'En producción',
-    live: true,
+    title: 'Portal o espacio de trabajo',
+    description: 'Área privada para centralizar archivos, estados y acciones frecuentes entre equipo interno, clientes o proveedores.',
+    icon: (
+      <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+        <polyline points="9 22 9 12 15 12 15 22" />
+      </svg>
+    ),
   },
   {
-    sector: 'Cliente F',
-    scope: 'Plataforma + comunicación visual',
-    status: 'En desarrollo',
-    live: false,
+    title: 'Entregables y documentación',
+    description: 'Definiciones de alcance, criterios funcionales y material de handoff para que la implementación quede clara y mantenible.',
+    icon: (
+      <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+        <polyline points="14 2 14 8 20 8" />
+        <line x1="9" y1="14" x2="15" y2="14" />
+        <line x1="9" y1="18" x2="15" y2="18" />
+      </svg>
+    ),
   },
 ]
 
+const EASE_OUT = [0.22, 1, 0.36, 1] as const
+
 const containerVariants = {
   hidden: {},
-  visible: { transition: { staggerChildren: 0.08 } },
+  visible: {
+    transition: {
+      staggerChildren: 0.09,
+    },
+  },
 }
 
 const cardVariants = {
-  hidden: { opacity: 0, y: 24 },
-  visible: { opacity: 1, y: 0, transition: { duration: 0.5, ease: 'easeOut' as const } },
+  hidden: { opacity: 0, y: 22 },
+  visible: {
+    opacity: 1,
+    y: 0,
+    transition: {
+      duration: 0.55,
+      ease: EASE_OUT,
+    },
+  },
 }
 
 export default function Testimonials() {
   return (
-    <section className="py-24 px-4">
-      <div className="max-w-6xl mx-auto">
+    <section id="implementacion" className="relative overflow-hidden px-4 py-24">
+      <div className="pointer-events-none absolute inset-0">
+        <div className="absolute left-1/2 top-8 h-80 w-80 -translate-x-1/2 rounded-full bg-[radial-gradient(circle,rgba(167,139,250,0.20)_0%,rgba(167,139,250,0.04)_48%,transparent_75%)] blur-3xl" />
+        <div className="absolute right-0 top-32 h-64 w-64 rounded-full bg-[radial-gradient(circle,rgba(245,158,11,0.18)_0%,rgba(245,158,11,0.03)_46%,transparent_72%)] blur-3xl" />
+      </div>
 
-        {/* Header */}
+      <div className="relative mx-auto max-w-6xl">
         <motion.div
-          className="text-center mb-16"
+          className="mb-14 text-center"
           initial={{ opacity: 0, y: 20 }}
           whileInView={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.7 }}
+          transition={{ duration: 0.65, ease: EASE_OUT }}
           viewport={{ once: true }}
         >
-          <span className="inline-flex items-center gap-2 text-xs font-semibold tracking-[0.2em] uppercase
-                           text-emerald-400 bg-emerald-400/10 border border-emerald-400/20
-                           px-4 py-1.5 rounded-full mb-5">
-            <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-60" />
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
-            </span>
-            Implementaciones activas
+          <span className="mb-5 inline-flex items-center rounded-full border border-[#d97706]/35 bg-[#d97706]/10 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.22em] text-[#f59e0b]">
+            Qué puede incluir una implementación
           </span>
 
-          <h2 className="text-4xl md:text-5xl font-bold bg-gradient-to-r from-white via-slate-200 to-slate-400
-                         bg-clip-text text-transparent mb-4">
-            Implementaciones activas
+          <h2 className="mb-4 bg-gradient-to-r from-white via-slate-100 to-slate-300 bg-clip-text text-4xl font-bold text-transparent md:text-5xl">
+            Piezas reales para resolver un punto concreto del negocio
           </h2>
 
-          <p className="text-slate-400 max-w-xl mx-auto text-base leading-relaxed">
-            Proyectos en distintas etapas de ejecución. Cada uno con sistema propio,
-            estado visible y entregables definidos desde el inicio.
+          <p className="mx-auto max-w-3xl text-base leading-relaxed text-slate-300/85">
+            Cada implementación se adapta al momento de tu empresa. Según contexto y prioridad, el
+            alcance puede combinar distintos componentes sin inflar el proyecto ni prometer resultados irreales.
           </p>
         </motion.div>
 
-        {/* Grid de proyectos */}
         <motion.div
-          className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4"
+          className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
           variants={containerVariants}
           initial="hidden"
           whileInView="visible"
           viewport={{ once: true, margin: '-60px' }}
         >
-          {PROJECTS.map((project, i) => (
+          {IMPLEMENTATION_BLOCKS.map((block, index) => (
             <motion.div
-              key={i}
+              key={block.title}
               variants={cardVariants}
-              className="group relative rounded-2xl border border-slate-700/60 bg-slate-900/50
-                         p-6 backdrop-blur-sm
-                         hover:border-slate-500/60 hover:bg-slate-800/50
-                         transition-colors duration-300"
+              whileHover={{ y: -6, scale: 1.01 }}
+              transition={{ duration: 0.3, ease: EASE_OUT }}
+              className="group relative overflow-hidden rounded-2xl border border-slate-700/60 bg-slate-900/55 p-6 backdrop-blur-md transition-all duration-300 hover:border-[#a78bfa]/55 hover:bg-slate-900/75"
             >
-              {/* Glow sutil en hover */}
-              <div className="pointer-events-none absolute inset-0 rounded-2xl opacity-0 group-hover:opacity-100
-                              transition-opacity duration-500
-                              bg-[radial-gradient(ellipse_at_top_left,rgba(99,102,241,0.06),transparent_60%)]" />
-
-              {/* Status badge */}
-              <div className="flex items-center justify-between mb-5">
-                <span className={`inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-wide
-                                  uppercase px-2.5 py-1 rounded-full
-                                  ${project.live
-                                    ? 'text-emerald-400 bg-emerald-400/10 border border-emerald-400/20'
-                                    : 'text-sky-400 bg-sky-400/10 border border-sky-400/20'
-                                  }`}>
-                  {project.live && (
-                    <span className="relative flex h-1.5 w-1.5">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-70" />
-                      <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-400" />
-                    </span>
-                  )}
-                  {!project.live && (
-                    <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
-                  )}
-                  {project.status}
-                </span>
-
-                {/* Número de proyecto */}
-                <span className="text-xs text-slate-600 font-mono tabular-nums">
-                  #{String(i + 1).padStart(2, '0')}
-                </span>
+              <div className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-500 group-hover:opacity-100">
+                <div className="absolute inset-0 bg-gradient-to-r from-[#a78bfa]/10 via-transparent to-[#f59e0b]/10" />
               </div>
 
-              {/* Sector */}
-              <p className="text-[11px] font-semibold tracking-[0.15em] uppercase text-slate-500 mb-2">
-                {project.sector}
-              </p>
+              <div className="relative">
+                <div className="mb-4 inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#d97706]/30 bg-gradient-to-b from-[#d97706]/20 to-[#a78bfa]/15 text-[#f59e0b]">
+                  {block.icon}
+                </div>
 
-              {/* Alcance */}
-              <p className="text-slate-200 font-medium text-base leading-snug mb-5">
-                {project.scope}
-              </p>
-
-              {/* Barra de progreso decorativa */}
-              <div className="h-px w-full bg-slate-700/60 rounded overflow-hidden">
-                <div
-                  className={`h-full rounded transition-all duration-700
-                               ${project.live
-                                 ? 'bg-gradient-to-r from-emerald-500 to-emerald-400 w-full'
-                                 : 'bg-gradient-to-r from-sky-600 to-sky-400 w-3/5'
-                               }`}
-                />
+                <h3 className="mb-2 text-xl font-semibold text-slate-100">{block.title}</h3>
+                <p className="text-sm leading-relaxed text-slate-300/85">{block.description}</p>
               </div>
             </motion.div>
           ))}
         </motion.div>
 
-        {/* CTA inferior */}
         <motion.div
-          className="mt-16 text-center"
+          className="mt-14 text-center"
           initial={{ opacity: 0, y: 16 }}
           whileInView={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.2 }}
+          transition={{ duration: 0.6, delay: 0.1, ease: EASE_OUT }}
           viewport={{ once: true }}
         >
-          <p className="text-slate-500 text-sm mb-4">
-            ¿Quieres que tu proyecto aparezca aquí?
-          </p>
           <a
-            href="#contacto"
-            className="inline-flex items-center gap-2 text-sm font-medium text-white
-                       bg-white/5 border border-white/10 rounded-full px-6 py-2.5
-                       hover:bg-white/10 hover:border-white/20
-                       transition-colors duration-200"
+            href="/registro?need=Diagnóstico%20general"
+            className="inline-flex items-center gap-2 rounded-full border-2 border-[#d97706]/40 bg-slate-900/50 px-8 py-3.5 text-sm font-semibold text-white backdrop-blur-sm transition-all duration-300 hover:border-[#f59e0b] hover:bg-[#f59e0b]/10 hover:shadow-lg hover:shadow-[#f59e0b]/20"
           >
-            Hablemos de tu proyecto
-            <svg
-              className="w-3.5 h-3.5 text-slate-400"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" d="M17 8l4 4m0 0l-4 4m4-4H3" />
+            Solicitar diagnóstico
+            <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 8l4 4m0 0l-4 4m4-4H3" />
             </svg>
           </a>
         </motion.div>
-
       </div>
     </section>
   )

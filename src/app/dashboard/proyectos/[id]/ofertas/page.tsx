@@ -3,7 +3,7 @@
 import { supabase } from '@/lib/supabase'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
-import { useParams, useRouter } from 'next/navigation'
+import { useParams } from 'next/navigation'
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -84,9 +84,7 @@ function fmtPrice(price: number | null, currency: string) {
 
 export default function ProjectOfertasPage() {
   const { id }  = useParams<{ id: string }>()
-  const router  = useRouter()
-
-  const [meta,       setMeta]       = useState<ProjectMeta | null>(null)
+const [meta,       setMeta]       = useState<ProjectMeta | null>(null)
   const [offers,     setOffers]     = useState<ProjectOffer[]>([])
   const [loading,    setLoading]    = useState(true)
   const [notFound,   setNotFound]   = useState(false)
@@ -249,33 +247,26 @@ export default function ProjectOfertasPage() {
           Panel
         </p>
         <h1 className="text-2xl font-bold text-white leading-tight">
-          <button
-            onClick={() => router.push('/dashboard/proyectos')}
+          <Link
+            href="/dashboard/proyectos"
             className="text-slate-500 font-normal hover:text-slate-300 transition-colors duration-150"
           >
             Proyectos
-          </button>
+          </Link>
           <span className="text-slate-700 mx-2 font-light select-none">/</span>
-          <button
-            onClick={() => router.push(`/dashboard/proyectos/${meta.id}`)}
+          <Link
+            href={`/dashboard/proyectos/${meta.id}`}
             className="text-slate-500 font-normal hover:text-slate-300 transition-colors duration-150"
           >
             {meta.name}
-          </button>
+          </Link>
           <span className="text-slate-700 mx-2 font-light select-none">/</span>
           Ofertas
         </h1>
       </div>
 
-      {/* Back link + tab nav */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-7">
-        <Link
-          href={`/dashboard/proyectos/${meta.id}`}
-          className="text-xs text-slate-500 hover:text-slate-300 transition-colors duration-150"
-        >
-          ← Volver al proyecto
-        </Link>
-
+      {/* Vistas hermanas + acción */}
+      <div className="flex items-center justify-between mb-7">
         <div className="flex items-center gap-1.5">
           <Link
             href={`/dashboard/proyectos/${meta.id}`}
@@ -306,11 +297,6 @@ export default function ProjectOfertasPage() {
             Ofertas
           </span>
         </div>
-      </div>
-
-      {/* Section header */}
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="text-sm font-semibold text-white">Ofertas comerciales</h2>
         {!showForm && (
           <button
             onClick={openCreate}
@@ -318,7 +304,7 @@ export default function ProjectOfertasPage() {
                        bg-white/[0.04] text-slate-300 hover:bg-white/[0.08] hover:text-white
                        transition-all duration-150"
           >
-            + Agregar oferta
+            + Agregar
           </button>
         )}
       </div>

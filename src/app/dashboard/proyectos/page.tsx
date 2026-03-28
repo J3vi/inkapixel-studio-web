@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 
 // ── Types ──────────────────────────────────────────────────────────────────
@@ -13,8 +14,11 @@ type ProjectRow = {
   progress:       number
   current_phase:  string | null
   current_task:   string | null
+  client_id:      string | null
   clients:        { id: string; business_name: string; image_url: string | null } | null
 }
+
+type ClientOption = { id: string; business_name: string }
 
 type ProjectStatus = 'planning' | 'active' | 'paused' | 'review' | 'done' | 'cancelled'
 
@@ -28,6 +32,8 @@ const PHASES = [
   'Revisión y ajustes',
   'Seguimiento y optimización',
 ]
+
+const PROJECT_STATUSES: ProjectStatus[] = ['planning', 'active', 'paused', 'review', 'done', 'cancelled']
 
 const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
   planning:  'Planificando',
@@ -133,18 +139,62 @@ function ProgressBar({ value }: { value: number }) {
 export default function ProyectosPage() {
   const router = useRouter()
 
-  const [projects,   setProjects]   = useState<ProjectRow[]>([])
-  const [loading,    setLoading]    = useState(true)
-  const [fetchError, setFetchError] = useState<string | null>(null)
+  const [projects,      setProjects]      = useState<ProjectRow[]>([])
+  const [loading,       setLoading]       = useState(true)
+  const [fetchError,    setFetchError]    = useState<string | null>(null)
+  const [allClients,    setAllClients]    = useState<ClientOption[]>([])
+  const [editingP,      setEditingP]      = useState<ProjectRow | null>(null)
+  const [editForm,      setEditForm]      = useState({ name: '', project_status: '', client_id: '' })
+  const [savingEdit,    setSavingEdit]    = useState(false)
 
-  useEffect(() => { load() }, [])
+  useEffect(() => {
+    load()
+    supabase.from('clients').select('id, business_name').eq('is_archived', false)
+      .order('business_name').then(({ data }) => setAllClients(data ?? []))
+  }, [])
+
+  function openEdit(p: ProjectRow) {
+    setEditingP(p)
+    setEditForm({ name: p.name, project_status: p.project_status, client_id: p.client_id ?? '' })
+  }
+
+  async function handleEditSave(e: React.FormEvent) {
+    e.preventDefault()
+    if (!editingP) return
+    setSavingEdit(true)
+    const { data, error } = await supabase
+      .from('projects')
+      .update({ name: editForm.name, project_status: editForm.project_status, client_id: editForm.client_id || editingP.client_id })
+      .eq('id', editingP.id)
+      .select('id, name, project_status, progress, current_phase, current_task, client_id, clients(id, business_name, image_url)')
+      .single()
+    setSavingEdit(false)
+    if (error) { console.error('handleEditSave failed:', error); return }
+    if (data) {
+      const row = { ...data, clients: Array.isArray(data.clients) ? (data.clients[0] ?? null) : data.clients } as ProjectRow
+      setProjects(ps => ps.map(p => p.id === editingP.id ? row : p))
+      setEditingP(null)
+    }
+  }
+
+  async function handleArchive(id: string) {
+    const { error } = await supabase
+      .from('projects').update({ is_archived: true }).eq('id', id)
+    if (error) { console.error('handleArchive failed:', error); return }
+    setProjects(ps => ps.filter(p => p.id !== id))
+  }
+
+  function handleDelete(_id: string) {
+    // TODO: implementar lógica de eliminación de proyecto
+  }
 
   async function load() {
     setLoading(true)
     setFetchError(null)
     const { data, error } = await supabase
       .from('projects')
-      .select('id, name, project_status, progress, current_phase, current_task, clients(id, business_name, image_url)')
+      .select('id, name, project_status, progress, current_phase, current_task, client_id, clients(id, business_name, image_url)')
+      .eq('is_archived', false)
       .order('created_at', { ascending: false })
     setLoading(false)
     if (error) { setFetchError(`Error: ${error.message} (${error.code})`); return }
@@ -157,9 +207,24 @@ export default function ProyectosPage() {
   return (
     <div>
 
-      <div className="mb-6">
-        <p className="text-xs font-semibold tracking-[0.2em] uppercase text-slate-500 mb-1">Panel</p>
-        <h1 className="text-2xl font-bold text-white">Proyectos</h1>
+      <div className="mb-6 flex items-start justify-between">
+        <div>
+          <p className="text-xs font-semibold tracking-[0.2em] uppercase text-slate-500 mb-1">Panel</p>
+          <h1 className="text-2xl font-bold text-white">Proyectos</h1>
+        </div>
+        <Link href="/dashboard/proyectos/archivados"
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium
+                         border border-white/[0.07] text-slate-500
+                         hover:text-slate-300 hover:border-white/[0.12]
+                         transition-colors duration-150">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <polyline points="21 8 21 21 3 21 3 8" />
+            <rect x="1" y="3" width="22" height="5" />
+            <line x1="10" y1="12" x2="14" y2="12" />
+          </svg>
+          Archivados
+        </Link>
       </div>
 
       {loading && <p className="text-slate-500 text-sm">Cargando proyectos...</p>}
@@ -255,6 +320,47 @@ export default function ProyectosPage() {
                     </div>
 
                   </div>
+
+                  {/* Footer acciones */}
+                  <div
+                    onClick={e => e.stopPropagation()}
+                    className="px-4 py-3 border-t border-white/[0.04] flex items-center justify-end gap-0.5"
+                  >
+                    <button
+                      onClick={() => handleArchive(p.id)}
+                      aria-label="Archivar proyecto"
+                      className="h-6 w-6 grid place-items-center rounded-md
+                                 text-slate-600 hover:text-slate-300 hover:bg-white/[0.06] transition-all duration-150">
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                           strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                        <polyline points="21 8 21 21 3 21 3 8" />
+                        <rect x="1" y="3" width="22" height="5" />
+                        <line x1="10" y1="12" x2="14" y2="12" />
+                      </svg>
+                    </button>
+                    <button
+                      onClick={() => handleDelete(p.id)}
+                      aria-label="Eliminar proyecto"
+                      className="h-6 w-6 grid place-items-center rounded-md
+                                 text-slate-600 hover:text-red-400/70 hover:bg-red-400/[0.07] transition-all duration-150">
+                      <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor"
+                           strokeWidth="1.8" strokeLinecap="round">
+                        <line x1="1" y1="1" x2="9" y2="9" />
+                        <line x1="9" y1="1" x2="1" y2="9" />
+                      </svg>
+                    </button>
+                    <button
+                      onClick={() => openEdit(p)}
+                      aria-label="Editar proyecto"
+                      className="h-6 w-6 grid place-items-center rounded-md
+                                 text-slate-500 hover:text-slate-200 hover:bg-white/[0.07] transition-all duration-150">
+                      <svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor"
+                           strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M8 1.5l1.5 1.5L3 9.5H1.5V8L8 1.5z" />
+                      </svg>
+                    </button>
+                  </div>
+
                 </div>
               )
             })}
@@ -263,6 +369,102 @@ export default function ProyectosPage() {
           <p className="mt-5 text-xs text-slate-700">
             {projects.length} proyecto{projects.length !== 1 ? 's' : ''} en total
           </p>
+        </>
+      )}
+
+      {/* ── Modal editar proyecto ── */}
+      {editingP && (
+        <>
+          <div className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm"
+               onClick={() => setEditingP(null)} />
+          <div className="fixed inset-0 z-50 flex items-center justify-center px-4">
+            <div className="w-full max-w-sm rounded-2xl border border-white/[0.10]
+                            bg-[#0d0d17] shadow-2xl overflow-hidden">
+
+              {/* Header */}
+              <div className="flex items-center justify-between px-6 py-5 border-b border-white/[0.06]">
+                <h2 className="text-base font-bold text-white">Editar proyecto</h2>
+                <button onClick={() => setEditingP(null)}
+                        className="grid h-7 w-7 place-items-center rounded-md text-slate-500
+                                   hover:text-white hover:bg-white/5 transition-colors duration-150">
+                  <svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor"
+                       strokeWidth="1.8" strokeLinecap="round">
+                    <line x1="1" y1="1" x2="12" y2="12" /><line x1="12" y1="1" x2="1" y2="12" />
+                  </svg>
+                </button>
+              </div>
+
+              {/* Form */}
+              <form onSubmit={handleEditSave} className="px-6 py-5 flex flex-col gap-4">
+
+                <div className="grid gap-1.5">
+                  <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
+                    Nombre <span className="text-red-400">*</span>
+                  </label>
+                  <input required type="text"
+                         value={editForm.name}
+                         onChange={e => setEditForm(f => ({ ...f, name: e.target.value }))}
+                         className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
+                                    px-3.5 py-2.5 text-sm text-white placeholder-slate-600
+                                    outline-none focus:border-slate-500 transition-colors duration-150" />
+                </div>
+
+                <div className="grid gap-1.5">
+                  <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
+                    Estado
+                  </label>
+                  <select value={editForm.project_status}
+                          onChange={e => setEditForm(f => ({ ...f, project_status: e.target.value }))}
+                          className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
+                                     px-3.5 py-2.5 text-sm text-white
+                                     outline-none focus:border-slate-500 transition-colors duration-150
+                                     appearance-none cursor-pointer">
+                    {PROJECT_STATUSES.map(s => (
+                      <option key={s} value={s} className="bg-[#0d0d17] text-slate-200">
+                        {PROJECT_STATUS_LABELS[s]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {allClients.length > 0 && (
+                  <div className="grid gap-1.5">
+                    <label className="text-[10px] font-semibold tracking-widest uppercase text-slate-500">
+                      Cliente asignado
+                    </label>
+                    <select value={editForm.client_id}
+                            onChange={e => setEditForm(f => ({ ...f, client_id: e.target.value }))}
+                            className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03]
+                                       px-3.5 py-2.5 text-sm text-white
+                                       outline-none focus:border-slate-500 transition-colors duration-150
+                                       appearance-none cursor-pointer">
+                      {allClients.map(c => (
+                        <option key={c.id} value={c.id} className="bg-[#0d0d17] text-slate-200">
+                          {c.business_name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div className="flex justify-end gap-2 pt-1">
+                  <button type="button" onClick={() => setEditingP(null)}
+                          className="px-4 py-2 rounded-xl text-sm text-slate-400
+                                     hover:text-white hover:bg-white/[0.05] transition-colors duration-150">
+                    Cancelar
+                  </button>
+                  <button type="submit" disabled={savingEdit}
+                          className="px-4 py-2 rounded-xl text-sm font-semibold
+                                     bg-white/[0.07] border border-white/[0.10] text-white
+                                     hover:bg-white/[0.12] disabled:opacity-40 disabled:cursor-not-allowed
+                                     transition-colors duration-150">
+                    {savingEdit ? 'Guardando...' : 'Guardar cambios'}
+                  </button>
+                </div>
+
+              </form>
+            </div>
+          </div>
         </>
       )}
 

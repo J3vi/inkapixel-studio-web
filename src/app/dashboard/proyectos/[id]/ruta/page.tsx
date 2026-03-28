@@ -5,7 +5,7 @@ import ProjectNextStepsCard, {
 } from '@/components/dashboard/projects/project-next-steps-card'
 import { supabase } from '@/lib/supabase'
 import Link from 'next/link'
-import { useParams, useRouter } from 'next/navigation'
+import { useParams } from 'next/navigation'
 import { useEffect, useState } from 'react'
 
 type ProjectMeta = {
@@ -15,9 +15,7 @@ type ProjectMeta = {
 
 export default function ProjectRutaPage() {
   const { id }  = useParams<{ id: string }>()
-  const router  = useRouter()
-
-  const [meta,     setMeta]     = useState<ProjectMeta | null>(null)
+const [meta,     setMeta]     = useState<ProjectMeta | null>(null)
   const [items,    setItems]    = useState<NextStep[]>([])
   const [loading,  setLoading]  = useState(true)
   const [notFound, setNotFound] = useState(false)
@@ -79,34 +77,26 @@ export default function ProjectRutaPage() {
           Panel
         </p>
         <h1 className="text-2xl font-bold text-white leading-tight">
-          <button
-            onClick={() => router.push('/dashboard/proyectos')}
+          <Link
+            href="/dashboard/proyectos"
             className="text-slate-500 font-normal hover:text-slate-300 transition-colors duration-150"
           >
             Proyectos
-          </button>
+          </Link>
           <span className="text-slate-700 mx-2 font-light select-none">/</span>
-          <button
-            onClick={() => router.push(`/dashboard/proyectos/${meta.id}`)}
+          <Link
+            href={`/dashboard/proyectos/${meta.id}`}
             className="text-slate-500 font-normal hover:text-slate-300 transition-colors duration-150"
           >
             {meta.name}
-          </button>
+          </Link>
           <span className="text-slate-700 mx-2 font-light select-none">/</span>
           Ruta
         </h1>
       </div>
 
-      {/* Volver al proyecto + vistas hermanas */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-7">
-        <Link
-          href={`/dashboard/proyectos/${meta.id}`}
-          className="text-xs text-slate-500 hover:text-slate-300 transition-colors duration-150"
-        >
-          ← Volver al proyecto
-        </Link>
-
-        <div className="flex items-center gap-1.5">
+      {/* Vistas hermanas */}
+      <div className="flex items-center gap-1.5 mb-7">
           <Link
             href={`/dashboard/proyectos/${meta.id}`}
             className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-white/10
@@ -135,7 +125,6 @@ export default function ProjectRutaPage() {
           >
             Ofertas
           </Link>
-        </div>
       </div>
 
       <ProjectNextStepsCard
