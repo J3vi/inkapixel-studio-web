@@ -110,6 +110,38 @@ Volkra<span className="text-slate-400 font-semibold"> Studio</span>
                   </Link>
                 )
               })}
+
+              {/* Social Media */}
+              <div className="flex items-center gap-2">
+                <a
+                  href="https://www.tiktok.com/@inkapix"
+                  target="_blank"
+                  rel="noreferrer"
+                  title="TikTok"
+                  className="rounded-md px-2 py-1 text-sm text-slate-400 transition-colors duration-200 hover:bg-white/5 hover:text-white"
+                >
+                  TikTok
+                </a>
+                <a
+                  href="https://www.instagram.com/volkra_studio/"
+                  target="_blank"
+                  rel="noreferrer"
+                  title="Instagram"
+                  className="rounded-md px-2 py-1 text-sm text-slate-400 transition-colors duration-200 hover:bg-white/5 hover:text-white"
+                >
+                  Instagram
+                </a>
+                <a
+                  href="https://www.facebook.com/InkaPixelStudio/"
+                  target="_blank"
+                  rel="noreferrer"
+                  title="Facebook"
+                  className="rounded-md px-2 py-1 text-sm text-slate-400 transition-colors duration-200 hover:bg-white/5 hover:text-white"
+                >
+                  Facebook
+                </a>
+              </div>
+
             </div>
 
             {/* Desktop CTA — dropdown */}

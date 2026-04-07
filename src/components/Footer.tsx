@@ -7,6 +7,12 @@ const NAV_LINKS = [
   { label: 'Acceso al portal', href: '/portal' },
 ]
 
+const SOCIAL_LINKS = [
+  { label: 'TikTok', href: 'https://www.tiktok.com/@inkapix' },
+  { label: 'Instagram', href: 'https://www.instagram.com/volkra_studio/' },
+  { label: 'Facebook', href: 'https://www.facebook.com/InkaPixelStudio/' },
+]
+
 const SERVICES = [
   'Páginas web',
   'Automatización',
@@ -21,7 +27,7 @@ export default function Footer() {
       <div className="max-w-7xl mx-auto px-4 py-12">
 
         {/* Main grid */}
-        <div className="grid grid-cols-1 gap-10 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-10 sm:grid-cols-2 lg:grid-cols-4">
 
           {/* Brand */}
           <div className="space-y-4">
@@ -60,6 +66,27 @@ export default function Footer() {
                   >
                     {label}
                   </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {/* Social Media */}
+          <div className="space-y-4">
+            <div className="text-xs font-semibold uppercase tracking-widest text-slate-500">
+              Síguenos
+            </div>
+            <ul className="space-y-2">
+              {SOCIAL_LINKS.map(({ label, href }) => (
+                <li key={href}>
+                  <a
+                    href={href}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-sm text-slate-400 hover:text-white transition-colors duration-150"
+                  >
+                    {label}
+                  </a>
                 </li>
               ))}
             </ul>
